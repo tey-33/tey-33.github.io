@@ -930,7 +930,7 @@
         for (const k of Object.keys(state.fxT)) state.fxT[k] = (s.fx && s.fx[k]) || 0;
         state.viewMode = s.viewMode;
         if (typeof s.speed === 'number') state.targetScale = s.speed;
-        phasesEl.classList.toggle('hidden', i !== SC.esc);
+        phasesEl.classList.add('hidden');            // підписи фаз спуску не показуємо
         windStepsEl.classList.toggle('hidden', i !== SC.wind);
         if (i === SC.wind) setWindStep(0);
         if (i === SC.hands) state.handsT = 0;
@@ -941,6 +941,7 @@
           capStep.textContent = `${i + 1} / ${SCENES.length}`;
           capTitle.textContent = s.title;
           capSub.textContent = i === SC.wind ? WIND_SUBS[windStep] : s.sub;
+          capSub.style.display = i === SC.rhythm ? '' : 'none';   // текст під заголовком — лише на підсумку
           if (state.labelsOn) capEl.classList.remove('hidden');
         }, 380);
       }
