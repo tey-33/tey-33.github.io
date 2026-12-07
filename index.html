@@ -102,10 +102,12 @@
 
   <div id="controls">
     <button id="prevBtn" title="Попередня сцена (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></button>
-    <button class="dot" data-s="0" title="1. Загальна будова"><span></span></button>
-    <button class="dot" data-s="1" title="2. Балансир і вилка"><span></span></button>
-    <button class="dot" data-s="2" title="3. Анкерний спуск, сповільнено"><span></span></button>
-    <button class="dot" data-s="3" title="4. Ритм"><span></span></button>
+    <button class="dot" data-s="0" title="1. Будова"><span></span></button>
+    <button class="dot" data-s="1" title="2. Завод"><span></span></button>
+    <button class="dot" data-s="2" title="3. Рубіни"><span></span></button>
+    <button class="dot" data-s="3" title="4. Спуск і балансир"><span></span></button>
+    <button class="dot" data-s="4" title="5. Стрілки"><span></span></button>
+    <button class="dot" data-s="5" title="6. Підсумок"><span></span></button>
     <button id="nextBtn" title="Наступна сцена (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
     <span class="sep"></span>
     <button id="pauseBtn" title="Пауза (Пробіл)"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
@@ -678,6 +680,9 @@
         beats: 0,
         dropFlash: 0,
         arborAngle: 0.6,
+        reserve: 0.3,
+        explode: 0,
+        handsT: 0,
         selectedPart: null,
         hoveredPart: null,
         viewMode: 'full',
@@ -693,8 +698,8 @@
         hist: [],
         lastHistT: -1,
         camera: { x: 0, y: 0, zoom: 1, tx: 0, ty: 0, tz: 1 },
-        fx: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0 },
-        fxT: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0 }
+        fx: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0, wind: 0, jewels: 0, hands: 0 },
+        fxT: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0, wind: 0, jewels: 0, hands: 0 }
       };
 
       function initEscapement() {
@@ -759,28 +764,41 @@
       // =====================================================================
       // СЦЕНИ ПРЕЗЕНТАЦІЇ
       // =====================================================================
+      const SC = { overview: 0, wind: 1, jewels: 2, esc: 3, hands: 4, rhythm: 5 };
       const SCENES = [
         {
           title: 'Як працює механічний годинник',
-          sub: 'Заведена пружина віддає енергію, колеса передають її далі, а спуск і балансир відпускають її рівними порціями.',
+          sub: 'Енергія з пружини проходить через колеса до спуску й балансира, а вони відпускають її рівними порціями.',
           view: { x: -118, y: 8, zoom: 1.0 },
           speed: 1, fx: { flow: 1, labels: 1 }, viewMode: 'full'
         },
         {
-          title: 'Балансир — «серце» годинника',
-          sub: 'Він коливається 4 рази на секунду. Лише поблизу середнього положення камінь на балансирі входить у паз вилки й перекидає її.',
-          view: { x: -62, y: 72, zoom: 2.3 },
-          speed: 0.1, fx: { lift: 1, labels: 1, focus: 1 }, viewMode: 'escapement'
+          title: 'Завод: енергія потрапляє в пружину',
+          sub: 'Головка обертає храпове колесо на валу барабана, і пружина закручується. Собачка пропускає зубці лише в один бік і не дає пружині розкрутитися назад.',
+          view: { x: 120, y: -50, zoom: 1.85 },
+          speed: 1, fx: { labels: 1, wind: 1 }, viewMode: 'full'
         },
         {
-          title: 'Анкерний спуск крок за кроком',
-          sub: 'Колесо, яке штовхає пружина, щоразу пропускає лише пів зубця. Водночас воно підштовхує балансир, щоб той не зупинився.',
-          view: { x: ESC_E.x - 12, y: ESC_E.y + 14 * U.y + 4, zoom: 4.9 },
-          speed: 'adaptive', fx: { labels: 1, focus: 1 }, viewMode: 'pallets'
+          title: 'Рубіни: опори майже без тертя',
+          sub: 'Сталеві осі обертаються не в металі, а в отворах штучних рубінів. Рубін дуже твердий і гладкий, тож тертя мале, а знос майже відсутній.',
+          view: { x: -300, y: -20, zoom: 0.82 },
+          speed: 1, fx: { jewels: 1, focus: 0.75 }, viewMode: 'full'
         },
         {
-          title: 'Результат — рівний ритм',
-          sub: '4 коливання — 8 «тіків» за секунду. Кожен тік — це пів зубця анкерного колеса і ⅛ секунди на циферблаті.',
+          title: 'Спуск і балансир',
+          sub: '',
+          view: { x: -78, y: 92, zoom: 2.35 },
+          speed: 'steps', fx: { labels: 1, focus: 1 }, viewMode: 'pallets'
+        },
+        {
+          title: 'Три стрілки — одна вісь',
+          sub: 'Стрілки сидять на трубках, вкладених одна в одну. Вексельна передача 1 : 12 перетворює оберти хвилинної стрілки на оберти годинної.',
+          view: { x: -118, y: 8, zoom: 1.0 },
+          speed: 1, fx: { hands: 1 }, viewMode: 'full'
+        },
+        {
+          title: 'Усе разом — рівний ритм',
+          sub: 'Пружина дає енергію, рубіни зменшують тертя, спуск і балансир відмірюють 8 тіків за секунду, а стрілки показують результат.',
           view: { x: -125, y: 92, zoom: 0.86 },
           speed: 0.25, fx: { graph: 1, dial: 1 }, viewMode: 'full'
         }
@@ -855,17 +873,17 @@
       function stepNext() {
         if (STEP.running) finishStep();
         if (STEP.idx < STEPS.length - 1) startStep(STEP.idx + 1);
-        else goScene(3);
+        else goScene(SC.esc + 1);
       }
       function stepPrev() {
         if (STEP.running) { STEP.running = false; }
-        if (STEP.idx === 0) { goScene(1); return; }
+        if (STEP.idx === 0) { goScene(SC.esc - 1); return; }
         STEP.idx -= 1;
         if (STEP.snaps[STEP.idx]) restore(STEP.snaps[STEP.idx]);
         showStep();
       }
-      function next() { if (state.scene === 2) stepNext(); else goScene(state.scene + 1); }
-      function prev() { if (state.scene === 2) stepPrev(); else goScene(state.scene - 1); }
+      function next() { if (state.scene === SC.esc) stepNext(); else goScene(state.scene + 1); }
+      function prev() { if (state.scene === SC.esc) stepPrev(); else goScene(state.scene - 1); }
 
       function goScene(i) {
         i = Math.max(0, Math.min(SCENES.length - 1, i));
@@ -875,16 +893,18 @@
         state.camera.tx = s.view.x; state.camera.ty = s.view.y; state.camera.tz = s.view.zoom;
         for (const k of Object.keys(state.fxT)) state.fxT[k] = (s.fx && s.fx[k]) || 0;
         state.viewMode = s.viewMode;
-        if (s.speed !== 'adaptive') state.targetScale = s.speed;
-        phasesEl.classList.toggle('hidden', i !== 2);
-        if (i === 2) { STEP.snaps = []; startStep(0); }
+        if (typeof s.speed === 'number') state.targetScale = s.speed;
+        phasesEl.classList.toggle('hidden', i !== SC.esc);
+        if (i === SC.esc) { STEP.snaps = []; startStep(0); }
+        if (i === SC.wind && state.reserve > 0.97) state.reserve = 0.3;
+        if (i === SC.hands) state.handsT = 0;
         document.querySelectorAll('#controls .dot').forEach((d) => d.classList.toggle('active', +d.dataset.s === i));
         capEl.classList.add('hidden');
         clearTimeout(captionTimer);
         captionTimer = setTimeout(() => {
           capStep.textContent = `${i + 1} / ${SCENES.length}`;
           capTitle.textContent = s.title;
-          capSub.textContent = i === 2 ? STEPS[STEP.idx].sub : s.sub;
+          capSub.textContent = i === SC.esc ? STEPS[STEP.idx].sub : s.sub;
           if (state.labelsOn) capEl.classList.remove('hidden');
         }, 380);
       }
@@ -1029,8 +1049,8 @@
         ctx.translate(-state.camera.x, -state.camera.y);
 
         drawCaseAndPlate();
-        drawWindingMechanism(ctx);
-        withShadow(() => drawMainspringBarrel(ctx, ang.barrel, state.arborAngle, 0.8, false), 18, 4);
+        withShadow(() => drawMainspringBarrel(ctx, ang.barrel, state.arborAngle, state.reserve, false), 18, 4);
+        drawWinding();
 
         const C = TRAIN.center, T = TRAIN.third, Q = TRAIN.fourth, fg = fourthGeom(state.freq);
         withShadow(() => drawSpokedGear(ctx, { x: C.x, y: C.y, radius: C.r, teeth: C.teeth, angle: ang.center, rimWidth: 6.5, spokes: 5, hubRadius: 18, toothHeight: 2.0 * (2 * C.r / C.teeth) }));
@@ -1046,7 +1066,7 @@
         if (state.fx.focus > 0.01) {
           ctx.save();
           ctx.fillStyle = `rgba(5,7,12,${0.62 * state.fx.focus})`;
-          ctx.fillRect(-PLATE_R - 40, -PLATE_R - 40, 2 * PLATE_R + 80, 2 * PLATE_R + 80);
+          ctx.fillRect(-4000, -4000, 8000, 8000);
           ctx.restore();
         }
 
@@ -1058,7 +1078,8 @@
         withShadow(() => drawPalletFork(ctx, state.forkAngle, false), 8, 2);
         drawRollers(ctx, state.balanceAngle, false);
         drawLiftArc();
-        if (state.scene === 2) drawContact();
+        drawJewelGlow();
+        if (state.scene === SC.esc) drawContact();
         ctx.restore();
       }
 
@@ -1127,26 +1148,25 @@
         ctx.save();
         ctx.globalAlpha = a;
         const sc = state.scene;
-        if (sc === 0) {
+        if (sc === SC.overview) {
           label(TRAIN.barrel.x + 40, TRAIN.barrel.y - 60, 'Пружина в барабані', '#f2c26b', 70, -60);
           label(TRAIN.third.x - 30, TRAIN.third.y - 30, 'Колісна система', '#f2c26b', -60, -70);
           label(ESC_E.x - 20, ESC_E.y + 24, 'Анкерний спуск', '#ff8fa0', -70, 60);
           label(BAL.x + 40, BAL.y + 45, 'Балансир', '#7dd3fc', 70, 50);
-        } else if (sc === 1) {
-          const pinA = LINE_PSI + Math.PI + state.balanceAngle;
-          label(BAL.x + 58 * Math.cos(-0.35), BAL.y + 58 * Math.sin(-0.35), 'Балансир', '#7dd3fc', 80, -60);
-          label(BAL.x + 30 * Math.cos(1.25), BAL.y + 30 * Math.sin(1.25), 'Спіраль-волосок', '#7dd3fc', 90, 70);
-          const fk = forkToWorld([30, 0], state.forkAngle);
-          label(fk.x, fk.y, 'Анкерна вилка', '#e2e8f0', 40, -110);
-          label(ESC_E.x - 26, ESC_E.y + 12, 'Анкерне колесо', '#f2c26b', -70, 80);
-          label(BAL.x + PIN_R * Math.cos(pinA), BAL.y + PIN_R * Math.sin(pinA), 'Імпульсний камінь', '#ff8fa0', 60, 80);
-        } else if (sc === 2) {
-          const eP = ESC.pallets.E, xP = ESC.pallets.X;
+        } else if (sc === SC.wind) {
+          label(CROWN2.x, CROWN2.y - 20, 'Заводна головка', '#e2e8f0', 20, -90);
+          label(RATCHET.x + 30, RATCHET.y + 34, 'Храпове колесо', '#cbd5e1', 90, 80);
+          const pv = pawlPivot();
+          label(pv.x, pv.y, 'Собачка', '#f2c26b', -90, -60);
+          label(TRAIN.barrel.x - 80, TRAIN.barrel.y + 20, 'Пружина', '#7dd3fc', -90, 120);
+        } else if (sc === SC.esc) {
+          const eP = ESC.pallets.E;
           const en = forkToWorld([eP.L[0] + 8 * eP.v[0], eP.L[1] + 8 * eP.v[1]], state.forkAngle);
-          const ex = forkToWorld([xP.L[0] + 8 * xP.v[0], xP.L[1] + 8 * xP.v[1]], state.forkAngle);
-          label(en.x, en.y, 'Вхідна палета', '#ff8fa0', 80, -60);
-          label(ex.x, ex.y, 'Вихідна палета', '#ff8fa0', 80, 60);
-          label(ESC_E.x - 20, ESC_E.y + 20, 'Анкерне колесо', '#f2c26b', -60, 90);
+          label(en.x, en.y, 'Палети (рубіни)', '#ff8fa0', 60, -90);
+          label(ESC_E.x - 22, ESC_E.y + 18, 'Анкерне колесо', '#f2c26b', -70, 80);
+          const fk = forkToWorld([40, 0], state.forkAngle);
+          label(fk.x, fk.y, 'Вилка', '#e2e8f0', 40, -100);
+          label(BAL.x + 60 * Math.cos(2.2), BAL.y + 60 * Math.sin(2.2), 'Балансир', '#7dd3fc', -90, 50);
         }
         ctx.restore();
       }
@@ -1187,7 +1207,7 @@
         ctx.restore();
 
         // Множник сповільнення під циферблатом
-        const stopped = state.scene === 2 && !STEP.running;
+        const stopped = state.scene === SC.esc && !STEP.running;
         if (state.timeScale < 0.9 || stopped) {
           ctx.save();
           ctx.font = '600 14px "Inter", "Segoe UI", system-ui, sans-serif';
@@ -1260,6 +1280,431 @@
       }
 
       // =====================================================================
+      // ЗАВОД: головка → заводний триб → коронне колесо → храпове колесо на валу барабана; собачка
+      // =====================================================================
+      const RATCHET = { x: TRAIN.barrel.x, y: TRAIN.barrel.y, tipR: 47, rootR: 43, teeth: 36 };
+      RATCHET.step = TAU / RATCHET.teeth;
+      const RATCHET_PITCH_R = 45;
+      const CW2 = { r: 12.5, teeth: 10 };                         // коронне колесо: 36 : 10
+      CW2.x = RATCHET.x + RATCHET_PITCH_R + CW2.r; CW2.y = RATCHET.y;
+      const CROWN2 = { x: 300, y: RATCHET.y, w: 18, h: 46 };
+      const PAWL_TIP_A = -2.15;                                  // кут, де собачка торкається зубців
+      function pawlPivot() {
+        const a = PAWL_TIP_A - 0.42;
+        return { x: RATCHET.x + 60 * Math.cos(a), y: RATCHET.y + 60 * Math.sin(a) };
+      }
+      // Фаза зубця під собачкою: 1 → 0 поступово (зубець піднімає собачку), потім стрибок (клац)
+      function pawlPhase() {
+        const f = ((PAWL_TIP_A - state.arborAngle) / RATCHET.step) % 1;
+        return f < 0 ? f + 1 : f;
+      }
+      let lastPawlF = null;
+      let windClock = 0;
+      function updateWinding(dt) {
+        if (state.scene !== SC.wind || state.isPaused) { lastPawlF = pawlPhase(); return; }
+        windClock += dt;
+        const cyc = windClock % 2.4;                      // 1.6 с обертаємо головку, 0.8 с пауза
+        if (state.reserve < 0.985 && cyc < 1.6) {
+          const ease = Math.sin(Math.PI * cyc / 1.6);
+          const dA = 1.9 * ease * dt;                     // рад/с на валу барабана
+          state.arborAngle += dA;
+          state.reserve = Math.min(1, state.reserve + dA / (BARREL_TURNS_FULL * TAU) * 6);
+        }
+        const f = pawlPhase();
+        if (lastPawlF !== null && f - lastPawlF > 0.5) playTickSound(true, 0.35);   // собачка впала за зубець
+        lastPawlF = f;
+      }
+      function drawWinding() {
+        const wA = state.fx.wind;
+        // Храпове колесо (полірована сталь, скелетоване, щоб було видно пружину)
+        ctx.save();
+        ctx.translate(RATCHET.x, RATCHET.y);
+        ctx.rotate(state.arborAngle);
+        ctx.beginPath();
+        for (let k = 0; k < RATCHET.teeth; k++) {
+          const b = k * RATCHET.step;
+          const p1 = [Math.cos(b) * RATCHET.rootR, Math.sin(b) * RATCHET.rootR];
+          const p2 = [Math.cos(b) * RATCHET.tipR, Math.sin(b) * RATCHET.tipR];
+          if (k === 0) ctx.moveTo(p1[0], p1[1]); else ctx.lineTo(p1[0], p1[1]);
+          ctx.lineTo(p2[0], p2[1]);
+          const b2 = b + RATCHET.step;
+          ctx.lineTo(Math.cos(b2) * RATCHET.rootR, Math.sin(b2) * RATCHET.rootR);
+        }
+        ctx.closePath();
+        const inR = RATCHET.rootR - 6, hubR = 25;
+        for (let sp = 0; sp < 3; sp++) {
+          const a0 = (sp * TAU) / 3 + 0.16, a1 = ((sp + 1) * TAU) / 3 - 0.16;
+          ctx.moveTo(Math.cos(a0) * inR, Math.sin(a0) * inR);
+          ctx.arc(0, 0, inR, a0, a1);
+          ctx.lineTo(Math.cos(a1) * hubR, Math.sin(a1) * hubR);
+          ctx.arc(0, 0, hubR, a1, a0, true);
+          ctx.closePath();
+        }
+        ctx.moveTo(14, 0); ctx.arc(0, 0, 14, 0, TAU, true);
+        const g = ctx.createLinearGradient(-50, -50, 50, 50);
+        g.addColorStop(0, '#eef2f7'); g.addColorStop(0.5, '#9aa6b6'); g.addColorStop(1, '#5d6878');
+        ctx.fillStyle = g;
+        ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 3;
+        ctx.fill('evenodd');
+        ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+        ctx.strokeStyle = 'rgba(30,41,59,0.8)'; ctx.lineWidth = 0.5; ctx.stroke();
+        // гвинт храпового колеса
+        ctx.beginPath(); ctx.arc(0, 0, 9, 0, TAU);
+        const sg = ctx.createRadialGradient(-3, -3, 1, 0, 0, 9);
+        sg.addColorStop(0, '#f8fafc'); sg.addColorStop(1, '#64748b');
+        ctx.fillStyle = sg; ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(7, 0); ctx.moveTo(0, -7); ctx.lineTo(0, 7);
+        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.restore();
+
+        // Коронне колесо (зачеплене з храповим: 36 : 10)
+        const cwAngle = -state.arborAngle * (RATCHET.teeth / CW2.teeth) + 0.17;
+        withShadow(() => drawSpokedGear(ctx, { x: CW2.x, y: CW2.y, radius: CW2.r, teeth: CW2.teeth, angle: cwAngle, rimWidth: 3, spokes: 0, hubRadius: 4,
+          fillLight: '#e2e8f0', fillMid: '#94a3b8', fillDark: '#475569', strokeColor: '#1e293b', toothHeight: 4.2, showMarker: true }), 8, 2);
+        // Заводний вал і триб (вісь лежить у площині, тому видно збоку)
+        const stemX0 = CW2.x + CW2.r - 1, stemX1 = CROWN2.x - CROWN2.w / 2;
+        ctx.save();
+        ctx.fillStyle = '#7b8696';
+        ctx.fillRect(stemX0 + 10, CROWN2.y - 2.6, stemX1 - stemX0 - 10, 5.2);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(stemX0, CROWN2.y - 7, 11, 14);
+        const ph = ((-cwAngle * CW2.teeth / 8) % 1 + 1) % 1;
+        ctx.strokeStyle = 'rgba(30,41,59,0.75)'; ctx.lineWidth = 0.9;
+        for (let k = 0; k < 4; k++) {
+          const yy = CROWN2.y - 7 + ((k + ph) / 4) * 14;
+          ctx.beginPath(); ctx.moveTo(stemX0, yy); ctx.lineTo(stemX0 + 11, yy); ctx.stroke();
+        }
+        ctx.restore();
+        // Головка з рифленням, що «біжить» під час заводу
+        ctx.save();
+        ctx.translate(CROWN2.x, CROWN2.y);
+        const cw = CROWN2.w, ch = CROWN2.h;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(-cw / 2, -ch / 2, cw, ch, 5); else ctx.rect(-cw / 2, -ch / 2, cw, ch);
+        const cg = ctx.createLinearGradient(0, -ch / 2, 0, ch / 2);
+        cg.addColorStop(0, '#94a3b8'); cg.addColorStop(0.5, '#f8fafc'); cg.addColorStop(1, '#475569');
+        ctx.fillStyle = cg; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 10; ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.save(); ctx.clip();
+        const rib = ((ph * 6) % 6 + 6) % 6;
+        ctx.strokeStyle = 'rgba(30,41,59,0.85)'; ctx.lineWidth = 1.3;
+        for (let y = -ch / 2 - 6 + rib; y < ch / 2 + 6; y += 6) { ctx.beginPath(); ctx.moveTo(-cw / 2, y); ctx.lineTo(cw / 2, y); ctx.stroke(); }
+        ctx.restore();
+        ctx.restore();
+
+        // Собачка (клік) з пружинкою
+        const pv = pawlPivot();
+        const f = pawlPhase();
+        const r = RATCHET.rootR + (RATCHET.tipR - RATCHET.rootR) * (1 - f) - 0.2;
+        const tip = { x: RATCHET.x + r * Math.cos(PAWL_TIP_A), y: RATCHET.y + r * Math.sin(PAWL_TIP_A) };
+        const ang = Math.atan2(tip.y - pv.y, tip.x - pv.x);
+        const len = Math.hypot(tip.x - pv.x, tip.y - pv.y);
+        ctx.save();
+        ctx.translate(pv.x, pv.y);
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(-4, -4); ctx.lineTo(len * 0.6, -3.2); ctx.lineTo(len + 0.5, 0); ctx.lineTo(len * 0.6, 2.6); ctx.lineTo(-4, 4);
+        ctx.arc(-4, 0, 4, Math.PI / 2, -Math.PI / 2);
+        ctx.closePath();
+        const pg = ctx.createLinearGradient(0, -4, 0, 4);
+        pg.addColorStop(0, '#f1f5f9'); pg.addColorStop(1, '#64748b');
+        ctx.fillStyle = pg; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 8; ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = 'rgba(15,23,42,0.8)'; ctx.lineWidth = 0.5; ctx.stroke();
+        ctx.beginPath(); ctx.arc(-4, 0, 2.2, 0, TAU); ctx.fillStyle = '#1d4ed8'; ctx.fill();
+        // пружинка собачки
+        ctx.beginPath(); ctx.moveTo(len * 0.45, -3.2);
+        ctx.quadraticCurveTo(len * 0.5, -12, len * 0.15, -14);
+        ctx.strokeStyle = 'rgba(203,213,225,0.9)'; ctx.lineWidth = 1.1; ctx.stroke();
+        ctx.restore();
+
+        // Індикатор заводу (лише у сцені заводу) — тонка дуга навколо барабана
+        if (wA > 0.02) {
+          ctx.save();
+          ctx.globalAlpha = wA;
+          ctx.beginPath();
+          ctx.arc(TRAIN.barrel.x, TRAIN.barrel.y, TRAIN.barrel.r + 9, -Math.PI / 2, -Math.PI / 2 + TAU * state.reserve);
+          ctx.strokeStyle = '#f2c26b'; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // =====================================================================
+      // РУБІНИ: підсвітка опор на механізмі + розріз опори осі
+      // =====================================================================
+      function jewelSpots() {
+        const pts = [TRAIN.center, TRAIN.third, TRAIN.fourth, ESC_E, FORK, BAL];
+        const out = pts.map((p) => ({ x: p.x, y: p.y, r: 7 }));
+        for (const k of ['E', 'X']) {
+          const pp = ESC.pallets[k];
+          const w = forkToWorld([pp.L[0] + 5 * pp.v[0], pp.L[1] + 5 * pp.v[1]], state.forkAngle);
+          out.push({ x: w.x, y: w.y, r: 5 });
+        }
+        const pinA = LINE_PSI + Math.PI + state.balanceAngle;
+        out.push({ x: BAL.x + PIN_R * Math.cos(pinA), y: BAL.y + PIN_R * Math.sin(pinA), r: 4 });
+        return out;
+      }
+      function drawJewelGlow() {
+        const a = state.fx.jewels;
+        if (a < 0.02) return;
+        const breathe = 0.65 + 0.35 * Math.sin(clock * 2.2);     // повільне «дихання», ~0.35 Гц
+        ctx.save();
+        for (const p of jewelSpots()) {
+          const R = p.r * 2.6;
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
+          g.addColorStop(0, `rgba(255,80,110,${0.9 * a * breathe})`);
+          g.addColorStop(0.45, `rgba(255,80,110,${0.35 * a * breathe})`);
+          g.addColorStop(1, 'rgba(255,80,110,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fill();
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 1.35, 0, TAU);
+          ctx.strokeStyle = `rgba(255,170,185,${0.8 * a})`; ctx.lineWidth = 0.8; ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Розріз опори: міст і платина, рубінові камені з масляними чашками, вісь із тонкими цапфами
+      function drawJewelSection(t) {
+        const a = state.fx.jewels;
+        if (a < 0.02) return;
+        const px = W * 0.035, py = Math.max(250, H * 0.3), pw = Math.min(W * 0.42, 720), ph = H - py - 90;
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.fillStyle = 'rgba(8,11,18,0.88)';
+        roundRect(px, py, pw, ph, 18); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.stroke();
+        ctx.font = '600 13px "Inter", "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = '#8b97ab'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillText('РОЗРІЗ ОПОРИ ОСІ', px + 20, py + 16);
+
+        // Система координат: 100 × 100 одиниць усередині панелі
+        const u = Math.min((pw - 40) / 100, (ph - 60) / 100);
+        const ox = px + pw / 2 - 50 * u, oy = py + 44 + ((ph - 60) - 100 * u) / 2;
+        const X = (x) => ox + x * u, Y = (y) => oy + y * u;
+        const poly = (pts) => { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.closePath(); };
+
+        function hatch(x0, y0, x1, y1) {
+          ctx.save();
+          ctx.beginPath(); ctx.rect(X(x0), Y(y0), (x1 - x0) * u, (y1 - y0) * u); ctx.clip();
+          const mg = ctx.createLinearGradient(0, Y(y0), 0, Y(y1));
+          mg.addColorStop(0, '#5c6676'); mg.addColorStop(1, '#3a4250');
+          ctx.fillStyle = mg; ctx.fillRect(X(x0), Y(y0), (x1 - x0) * u, (y1 - y0) * u);
+          ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1;
+          for (let k = -20; k < 140; k += 3.2) { ctx.beginPath(); ctx.moveTo(X(k), Y(y1)); ctx.lineTo(X(k + (y1 - y0)), Y(y0)); ctx.stroke(); }
+          ctx.restore();
+        }
+        // Міст (зверху) і платина (знизу) з отворами під камені
+        hatch(0, 6, 38, 20); hatch(62, 6, 100, 20);
+        hatch(0, 80, 38, 94); hatch(62, 80, 100, 94);
+
+        // Рубінові камені: кільце з «оливковим» отвором і чашкою для мастила
+        function jewel(top) {
+          const s = top ? 1 : -1, y0 = top ? 6 : 94;
+          const yy = (v) => y0 + s * v;
+          const L = [[38, yy(0)], [38, yy(14)], [47.6, yy(14)], [47.6, yy(9)], [47.0, yy(6.2)], [44.0, yy(3.2)], [41, yy(2.2)]];
+          const R = L.map(([x, y]) => [100 - x, y]);
+          for (const pts of [L, R]) {
+            poly(pts);
+            const rg = ctx.createLinearGradient(X(38), Y(yy(0)), X(48), Y(yy(14)));
+            rg.addColorStop(0, '#ff7a93'); rg.addColorStop(0.5, '#e11d48'); rg.addColorStop(1, '#9f1239');
+            ctx.fillStyle = rg; ctx.fill();
+            ctx.strokeStyle = 'rgba(255,228,230,0.7)'; ctx.lineWidth = 1; ctx.stroke();
+          }
+          // мастило в чашці (не стікає завдяки капілярності)
+          ctx.beginPath();
+          ctx.ellipse(X(50), Y(yy(5.5)), 5.6 * u, 2.2 * u, 0, 0, TAU);
+          ctx.fillStyle = 'rgba(125,211,252,0.55)'; ctx.fill();
+        }
+        jewel(true); jewel(false);
+
+        // Вісь: тіло, колесо, триб, цапфи (сталь) — смуги бліку «біжать», показуючи обертання
+        const shaft = [[47.9, 8.5], [52.1, 8.5], [52.1, 21], [54.5, 24], [54.5, 76], [52.1, 79], [52.1, 91.5], [47.9, 91.5], [47.9, 79], [45.5, 76], [45.5, 24], [47.9, 21]];
+        poly(shaft);
+        const sg = ctx.createLinearGradient(X(45.5), 0, X(54.5), 0);
+        sg.addColorStop(0, '#475569'); sg.addColorStop(0.35, '#e2e8f0'); sg.addColorStop(0.6, '#94a3b8'); sg.addColorStop(1, '#334155');
+        ctx.fillStyle = sg; ctx.fill();
+        ctx.save(); ctx.clip();
+        for (let k = 0; k < 3; k++) {
+          const ph = ((t * 0.35 + k / 3) % 1);
+          const xx = 45.5 + 9 * (0.5 - 0.5 * Math.cos(ph * Math.PI));
+          ctx.fillStyle = 'rgba(255,255,255,0.22)';
+          ctx.fillRect(X(xx) - 0.6 * u, Y(8), 1.2 * u, 84 * u);
+        }
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(15,23,42,0.9)'; ctx.lineWidth = 1; ctx.stroke();
+        // колесо (латунь) і триб на осі
+        const wg = ctx.createLinearGradient(0, Y(44), 0, Y(48));
+        wg.addColorStop(0, '#fde68a'); wg.addColorStop(1, '#b45309');
+        ctx.fillStyle = wg; ctx.fillRect(X(8), Y(44), 84 * u, 4 * u);
+        ctx.fillStyle = '#9aa6b6'; ctx.fillRect(X(42), Y(58), 16 * u, 10 * u);
+        ctx.strokeStyle = 'rgba(15,23,42,0.6)';
+        for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(X(42 + 4 * k + ((t * 1.4) % 4)), Y(58)); ctx.lineTo(X(42 + 4 * k + ((t * 1.4) % 4)), Y(68)); ctx.stroke(); }
+
+        // Підписи
+        const tag = (x, y, tx, ty, text, col) => {
+          ctx.beginPath(); ctx.moveTo(X(x), Y(y)); ctx.lineTo(X(tx), Y(ty));
+          ctx.strokeStyle = 'rgba(220,228,240,0.4)'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.beginPath(); ctx.arc(X(x), Y(y), 2.5, 0, TAU); ctx.fillStyle = col; ctx.fill();
+          ctx.font = `600 ${Math.max(12, Math.round(u * 3.4))}px "Inter", "Segoe UI", system-ui, sans-serif`;
+          ctx.fillStyle = col; ctx.textBaseline = 'middle';
+          ctx.textAlign = tx < x ? 'right' : 'left';
+          ctx.fillText(text, X(tx) + (tx < x ? -6 : 6), Y(ty));
+        };
+        tag(60, 14, 78, 26, 'рубіновий камінь', '#ff8fa0');
+        tag(50, 17, 30, 40, 'цапфа осі', '#e2e8f0');
+        tag(50, 11.5, 70, 2, 'мастило', '#7dd3fc');
+        tag(16, 13, 6, 26, 'міст', '#9aa6b6');
+        tag(84, 87, 90, 70, 'платина', '#9aa6b6');
+        ctx.restore();
+      }
+
+      // =====================================================================
+      // 3D: СТРІЛКИ НА ОДНІЙ ОСІ (вексельна передача), розібраний вигляд
+      // =====================================================================
+      function gearProfile(teeth, r, m) {
+        const out = [], step = TAU / teeth, ro = r + m, rr = r - 1.2 * m;
+        for (let i = 0; i < teeth; i++) {
+          const b = i * step;
+          out.push([b, rr], [b + step * 0.18, rr], [b + step * 0.32, ro], [b + step * 0.56, ro], [b + step * 0.7, rr]);
+        }
+        return out.map(([a, rad]) => [Math.cos(a) * rad, Math.sin(a) * rad]);
+      }
+      function circleProfile(r, n = 40) {
+        const out = [];
+        for (let i = 0; i < n; i++) { const a = (i / n) * TAU; out.push([Math.cos(a) * r, Math.sin(a) * r]); }
+        return out;
+      }
+      const HOUR_HAND = [[-6, 0], [-5, -2.2], [3, -2.4], [15, -1.6], [21, 0], [15, 1.6], [3, 2.4], [-5, 2.2]];
+      const MIN_HAND = [[-7, 0], [-6, -1.8], [4, -1.9], [28, -1.1], [35, 0], [28, 1.1], [4, 1.9], [-6, 1.8]];
+      const SEC_HAND = [[-10, -0.9], [-4, -0.5], [40, -0.28], [42, 0], [40, 0.28], [-4, 0.5], [-10, 0.9]];
+
+      // Деталі: профіль (2D), центр, z0..z1, кольори, кутова швидкість (відносно хвилинної), рознесення dz
+      const M = 0.7;                                     // модуль вексельної передачі
+      const PARTS3D = [
+        { name: 'plate', prof: circleProfile(42, 64), z0: -3, z1: 0, side: '#1b212d', top: ['#3a4352', '#262d3a'], rate: 0, dz: -10 },
+        { name: 'center', prof: gearProfile(60, 30, 1.0), z0: 0.6, z1: 2.2, side: '#7c4a0d', top: ['#fde68a', '#d97706'], rate: 1, dz: -6 },
+        { name: 'cArbor', prof: circleProfile(2.2, 20), z0: 0, z1: 16, side: '#5b6676', top: ['#e2e8f0', '#94a3b8'], rate: 1, dz: 0 },
+        { name: 'secArbor', prof: circleProfile(0.9, 14), z0: 0, z1: 23.4, side: '#5b6676', top: ['#f1f5f9', '#94a3b8'], rate: 60, dz: 0 },
+        { name: 'cannonPinion', prof: gearProfile(12, 6 * M, M), z0: 3.2, z1: 5.4, side: '#5b6676', top: ['#f1f5f9', '#94a3b8'], rate: 1, dz: 9 },
+        { name: 'cannonTube', prof: circleProfile(3.0, 24), z0: 3.2, z1: 19.2, side: '#5b6676', top: ['#e2e8f0', '#94a3b8'], rate: 1, dz: 9 },
+        { name: 'minuteWheel', prof: gearProfile(36, 18 * M, M), cx: 16.8, cy: 0, z0: 3.6, z1: 5.0, side: '#7c4a0d', top: ['#fde68a', '#d97706'], rate: -12 / 36, phase: 0.09, dz: 9 },
+        { name: 'minutePinion', prof: gearProfile(10, 3.36, 0.67), cx: 16.8, cy: 0, z0: 5.0, z1: 8.6, side: '#5b6676', top: ['#f1f5f9', '#94a3b8'], rate: -12 / 36, dz: 9 },
+        { name: 'hourWheel', prof: gearProfile(40, 13.44, 0.67), z0: 8.6, z1: 10.0, side: '#7c4a0d', top: ['#fde68a', '#d97706'], rate: 1 / 12, phase: 0.04, dz: 20 },
+        { name: 'hourTube', prof: circleProfile(4.3, 28), z0: 8.6, z1: 18.0, side: '#7c4a0d', top: ['#fcd34d', '#b45309'], rate: 1 / 12, dz: 20 },
+        { name: 'dial', prof: circleProfile(48, 72), hole: 5.2, z0: 18.4, z1: 19.2, side: '#b9b2a2', top: ['#fbf8f1', '#e6dfcf'], rate: 0, dz: 34, alpha: 0.92, decor: 'dial' },
+        { name: 'hourHand', prof: HOUR_HAND, z0: 19.6, z1: 20.1, side: '#0b1a3d', top: ['#3b6fd8', '#1e3a8a'], rate: 1 / 12, dz: 44, hub: 4.3 },
+        { name: 'minHand', prof: MIN_HAND, z0: 20.7, z1: 21.2, side: '#0b1a3d', top: ['#4f86ef', '#1e40af'], rate: 1, dz: 52, hub: 3.2 },
+        { name: 'secHand', prof: SEC_HAND, z0: 22.6, z1: 22.9, side: '#7f1d1d', top: ['#f87171', '#b91c1c'], rate: 60, dz: 60, hub: 1.6, sec: true }
+      ];
+
+      function drawHands3D(t) {
+        const a = state.fx.hands;
+        if (a < 0.01) return;
+        // Затемнюємо механізм і малюємо 3D-сцену поверх
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, a * 1.05);
+        const bg = ctx.createRadialGradient(W * 0.62, H * 0.55, 0, W * 0.62, H * 0.55, Math.max(W, H) * 0.75);
+        bg.addColorStop(0, '#141b29'); bg.addColorStop(1, '#05070c');
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+        const S = Math.min(W, H) / 150;
+        const cx = W * 0.63, cy = H * 0.74;
+        const yaw = 0.55 + 0.28 * Math.sin(t * 0.18);
+        const el = 0.42, ce = Math.cos(el), se = Math.sin(el);
+        const cyw = Math.cos(yaw), syw = Math.sin(yaw);
+        const ex = state.explode;
+        const proj = (x, y, z) => {
+          const xr = x * cyw - y * syw, yr = x * syw + y * cyw;
+          return [cx + xr * S, cy - z * ce * S + yr * se * S];
+        };
+        // Видимий час: секундна стрілка — 1 оберт за 8 с, хвилинна в 60 разів повільніше, годинна ще в 12
+        const wMin = TAU / 8 / 60;
+        const tt = t;
+        const items = [];
+        for (const p of PARTS3D) {
+          const lift = ex * p.dz;
+          const ang = -Math.PI / 2 + 0.7 + wMin * p.rate * tt * 1 + (p.phase || 0);
+          const pcx = p.cx || 0, pcy = p.cy || 0;
+          const z0 = p.z0 + lift, z1 = p.z1 + lift;
+          const n = Math.max(2, Math.min(16, Math.ceil(((z1 - z0) * S * ce) / 2.2)));
+          for (let i = 0; i <= n; i++) {
+            const z = z0 + ((z1 - z0) * i) / n;
+            items.push({ p, z, top: i === n, ang, pcx, pcy, depth: z * 1000 + (pcx * syw + pcy * cyw) });
+          }
+        }
+        items.sort((u, v) => u.depth - v.depth);
+        for (const it of items) {
+          const p = it.p, c = Math.cos(it.ang), s = Math.sin(it.ang);
+          const pts = p.prof.map(([x, y]) => proj(it.pcx + x * c - y * s, it.pcy + x * s + y * c, it.z));
+          ctx.beginPath();
+          pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+          ctx.closePath();
+          if (p.hub) {
+            const hp = circleProfile(p.hub, 20).map(([x, y]) => proj(x, y, it.z));
+            hp.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+            ctx.closePath();
+          }
+          if (p.hole) {
+            const hp = circleProfile(p.hole, 24).map(([x, y]) => proj(x, y, it.z));
+            hp.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+            ctx.closePath();
+          }
+          const alpha = p.alpha ? p.alpha - 0.55 * ex : 1;
+          ctx.globalAlpha = Math.min(1, a * 1.05) * alpha;
+          if (it.top) {
+            const c0 = proj(-40, -40, it.z), c1 = proj(40, 40, it.z);
+            const g = ctx.createLinearGradient(c0[0], c0[1], c1[0], c1[1]);
+            g.addColorStop(0, p.top[0]); g.addColorStop(1, p.top[1]);
+            ctx.fillStyle = g;
+            ctx.fill(p.hole ? 'evenodd' : 'nonzero');
+            ctx.strokeStyle = 'rgba(10,14,22,0.55)'; ctx.lineWidth = 0.8; ctx.stroke();
+            if (p.decor === 'dial') {
+              for (let h = 0; h < 12; h++) {
+                const aa = (h / 12) * TAU, r0 = h % 3 === 0 ? 38 : 41, r1 = 45;
+                const q0 = proj(Math.cos(aa) * r0, Math.sin(aa) * r0, it.z), q1 = proj(Math.cos(aa) * r1, Math.sin(aa) * r1, it.z);
+                ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]);
+                ctx.strokeStyle = '#1f2633'; ctx.lineWidth = h % 3 === 0 ? 3 : 1.6; ctx.stroke();
+              }
+            }
+          } else {
+            ctx.fillStyle = p.side;
+            ctx.fill(p.hole ? 'evenodd' : 'nonzero');
+          }
+        }
+        ctx.globalAlpha = Math.min(1, a * 1.05);
+
+        // Підписи (з'являються, коли деталі рознесені)
+        const la = a * Math.max(0, Math.min(1, (ex - 0.55) / 0.35)) * (state.labelsOn ? 1 : 0);
+        if (la > 0.02) {
+          ctx.globalAlpha = la;
+          const tipOf = (name, len) => {
+            const p = PARTS3D.find((q) => q.name === name);
+            const ang = -Math.PI / 2 + 0.7 + wMin * p.rate * tt;
+            const z = p.z1 + ex * p.dz;
+            return proj(Math.cos(ang) * len, Math.sin(ang) * len, z);
+          };
+          const tagS = (q, dx, dy, text, col) => {
+            const tx = q[0] + dx, ty = q[1] + dy;
+            ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(tx, ty);
+            ctx.strokeStyle = 'rgba(220,228,240,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+            ctx.beginPath(); ctx.arc(q[0], q[1], 3, 0, TAU); ctx.fillStyle = col; ctx.fill();
+            ctx.font = '600 15px "Inter", "Segoe UI", system-ui, sans-serif';
+            const w = ctx.measureText(text).width;
+            const bx = dx < 0 ? tx - w - 18 : tx;
+            ctx.fillStyle = 'rgba(8,11,18,0.82)'; roundRect(bx, ty - 15, w + 18, 28, 8); ctx.fill();
+            ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+            ctx.fillText(text, bx + 9, ty);
+          };
+          tagS(tipOf('secHand', 30), 120, -40, 'Секундна — на тонкій осі всередині', '#fca5a5');
+          tagS(tipOf('minHand', 22), 140, 20, 'Хвилинна — на хвилинному трибі', '#93c5fd');
+          tagS(tipOf('hourHand', 14), -150, 10, 'Годинна — на трубці годинного колеса', '#93c5fd');
+          tagS(proj(16.8 + 12, 0, 5 + ex * 9), 150, 50, 'Вексельне колесо: 12 → 36, 10 → 40 = 1 : 12', '#fcd34d');
+          tagS(proj(-4, 0, 4.5 + ex * 9), -170, 60, 'Хвилинний триб сидить на осі на тертя', '#e2e8f0');
+        }
+        ctx.restore();
+      }
+
+      // =====================================================================
       // ЦИКЛ
       // =====================================================================
       const SUBSTEP_P = 0.0004;
@@ -1275,8 +1720,8 @@
         C.zoom = Math.exp(Math.log(C.zoom) + (Math.log(C.tz) - Math.log(C.zoom)) * k);
         for (const f of Object.keys(state.fx)) state.fx[f] += (state.fxT[f] - state.fx[f]) * (1 - Math.exp(-4 * dt));
 
-        if (state.scene === 2) {
-          // Сцена 3: механізм рухається лише під час програвання кроку, потім зупиняється
+        if (state.scene === SC.esc) {
+          // Сцена спуску: механізм рухається лише під час програвання кроку, потім зупиняється
           if (STEP.running && !state.isPaused) {
             const st = STEPS[STEP.idx];
             const ts = st.scale || freeArcScale(dt);
@@ -1298,11 +1743,18 @@
           }
         }
 
+        updateWinding(dt);
+        state.handsT += dt;
+        const exT = state.scene === SC.hands && state.handsT > 1.6 ? 1 : 0;
+        state.explode += (exT - state.explode) * (1 - Math.exp(-1.6 * dt));
+
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         drawBackground();
         renderWorld();
         drawFlow(clock);
         drawLabels();
+        drawJewelSection(clock);
+        drawHands3D(clock);
         drawGraph();
         drawDial();
         requestAnimationFrame(frame);
@@ -1356,7 +1808,7 @@
         if (k === 'ArrowRight' || k === 'PageDown' || k === 'ArrowDown') { e.preventDefault(); next(); }
         else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'ArrowUp') { e.preventDefault(); prev(); }
         else if (k === ' ' || k === 'k' || k === 'л') { e.preventDefault(); setPaused(!state.isPaused); }
-        else if (k >= '1' && k <= '4') goScene(+k - 1);
+        else if (k >= '1' && k <= '6') goScene(+k - 1);
         else if (k === 'f' || k === 'F' || k === 'а' || k === 'А') toggleFullscreen();
         else if (k === 'm' || k === 'M' || k === 'ь' || k === 'Ь') toggleSound();
         else if (k === 'h' || k === 'H' || k === 'р' || k === 'Р') toggleText();
