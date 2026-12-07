@@ -1060,7 +1060,7 @@
         withShadow(() => drawSpokedGear(ctx, { x: Q.x, y: Q.y, radius: fg.r, teeth: fg.z, angle: ang.fourth, rimWidth: 5.5, spokes: 5, hubRadius: 11, toothHeight: 2.0 * (2 * fg.r / fg.z) }));
         drawPinion(ctx, Q.x, Q.y, Q.pinionR, Q.pinion, ang.fourth); drawJewel(ctx, Q.x, Q.y);
 
-        drawBridges();
+
 
         // «Прожектор»: у сценах 2–3 решта механізму притемнюється, спуск і балансир лишаються яскравими
         if (state.fx.focus > 0.01) {
