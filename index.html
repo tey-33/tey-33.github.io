@@ -1629,21 +1629,26 @@
 
       // Деталі: профіль (2D), центр, z0..z1, кольори, кутова швидкість (відносно хвилинної), рознесення dz
       const M = 0.7;                                     // модуль вексельної передачі
+      // Кольорове кодування груп: годинна — жовта, хвилинна — синя, секундна — червона.
+      // Трубки мають різну висоту (як телескоп): кожна стрілка сидить на верхівці своєї трубки.
+      const G_H = { side: '#92400e', top: ['#fde68a', '#d97706'] };
+      const G_M = { side: '#0c4a6e', top: ['#7dd3fc', '#0284c7'] };
+      const G_S = { side: '#7f1d1d', top: ['#fca5a5', '#dc2626'] };
+      const G_N = { side: '#475569', top: ['#e2e8f0', '#94a3b8'] };
+      const PH_H = 2.5, PH_M = 0.2, PH_S = 1.3;           // початкові кути, щоб стрілки не накладалися
       const PARTS3D = [
-        { name: 'plate', prof: circleProfile(42, 64), z0: -3, z1: 0, side: '#1b212d', top: ['#3a4352', '#262d3a'], rate: 0, dz: -10 },
-        { name: 'center', prof: gearProfile(60, 30, 1.0), z0: 0.6, z1: 2.2, side: '#7c4a0d', top: ['#fde68a', '#d97706'], rate: 1, dz: -6 },
-        { name: 'cArbor', prof: circleProfile(2.2, 20), z0: 0, z1: 16, side: '#5b6676', top: ['#e2e8f0', '#94a3b8'], rate: 1, dz: 0 },
-        { name: 'secArbor', prof: circleProfile(0.9, 14), z0: 0, z1: 23.4, side: '#5b6676', top: ['#f1f5f9', '#94a3b8'], rate: 60, dz: 0 },
-        { name: 'cannonPinion', prof: gearProfile(12, 6 * M, M), z0: 3.2, z1: 5.4, side: '#5b6676', top: ['#f1f5f9', '#94a3b8'], rate: 1, dz: 9 },
-        { name: 'cannonTube', prof: circleProfile(3.0, 24), z0: 3.2, z1: 19.2, side: '#5b6676', top: ['#e2e8f0', '#94a3b8'], rate: 1, dz: 9 },
-        { name: 'minuteWheel', prof: gearProfile(36, 18 * M, M), cx: 16.8, cy: 0, z0: 3.6, z1: 5.0, side: '#7c4a0d', top: ['#fde68a', '#d97706'], rate: -12 / 36, phase: 0.09, dz: 9 },
-        { name: 'minutePinion', prof: gearProfile(10, 3.36, 0.67), cx: 16.8, cy: 0, z0: 5.0, z1: 8.6, side: '#5b6676', top: ['#f1f5f9', '#94a3b8'], rate: -12 / 36, dz: 9 },
-        { name: 'hourWheel', prof: gearProfile(40, 13.44, 0.67), z0: 8.6, z1: 10.0, side: '#7c4a0d', top: ['#fde68a', '#d97706'], rate: 1 / 12, phase: 0.04, dz: 20 },
-        { name: 'hourTube', prof: circleProfile(4.3, 28), z0: 8.6, z1: 18.0, side: '#7c4a0d', top: ['#fcd34d', '#b45309'], rate: 1 / 12, dz: 20 },
-        { name: 'dial', prof: circleProfile(48, 72), hole: 5.2, z0: 18.4, z1: 19.2, side: '#b9b2a2', top: ['#fbf8f1', '#e6dfcf'], rate: 0, dz: 34, alpha: 0.92, decor: 'dial' },
-        { name: 'hourHand', prof: HOUR_HAND, z0: 19.6, z1: 20.1, side: '#0b1a3d', top: ['#3b6fd8', '#1e3a8a'], rate: 1 / 12, dz: 44, hub: 4.3 },
-        { name: 'minHand', prof: MIN_HAND, z0: 20.7, z1: 21.2, side: '#0b1a3d', top: ['#4f86ef', '#1e40af'], rate: 1, dz: 52, hub: 3.2 },
-        { name: 'secHand', prof: SEC_HAND, z0: 22.6, z1: 22.9, side: '#7f1d1d', top: ['#f87171', '#b91c1c'], rate: 60, dz: 60, hub: 1.6, sec: true }
+        { name: 'plate', prof: circleProfile(36, 64), z0: -3, z1: 0, side: '#161b25', top: ['#323a48', '#212734'], rate: 0, dz: 0 },
+        { name: 'center', prof: gearProfile(60, 24, 0.8), z0: 0.4, z1: 1.8, side: '#5a3d12', top: ['#c9a25a', '#7c5a22'], rate: 1, dz: 0 },
+        { name: 'secArbor', cyl: 0.95, segs: [[23.8, 30.2]], ...G_S, rate: 60, phase: PH_S, dz: 0 },
+        { name: 'cannonPinion', prof: gearProfile(12, 6 * M, M), z0: 3.0, z1: 5.0, ...G_M, rate: 1, phase: PH_M, dz: 0 },
+        { name: 'cannonTube', cyl: 2.9, segs: [[5.0, 9.0], [16.6, 23.2]], ...G_M, rate: 1, phase: PH_M, dz: 0 },
+        { name: 'minuteWheel', prof: gearProfile(36, 18 * M, M), cx: 16.8, cy: 0, z0: 3.4, z1: 4.8, ...G_N, rate: -12 / 36, phase: 0.09, dz: 0 },
+        { name: 'minutePinion', prof: gearProfile(10, 3.36, 0.67), cx: 16.8, cy: 0, z0: 4.8, z1: 10.4, ...G_N, rate: -12 / 36, dz: 0 },
+        { name: 'hourWheel', prof: gearProfile(40, 13.44, 0.67), z0: 9.0, z1: 10.4, ...G_H, rate: 1 / 12, phase: PH_H, dz: 0 },
+        { name: 'hourTube', cyl: 4.4, segs: [[10.4, 16.0]], ...G_H, rate: 1 / 12, phase: PH_H, dz: 0 },
+        { name: 'hourHand', prof: HOUR_HAND, z0: 16.0, z1: 16.6, side: '#78350f', top: ['#fcd34d', '#d97706'], rate: 1 / 12, phase: PH_H, dz: 0, hub: 4.4 },
+        { name: 'minHand', prof: MIN_HAND, z0: 23.2, z1: 23.8, side: '#1e3a8a', top: ['#93c5fd', '#2563eb'], rate: 1, phase: PH_M, dz: 0, hub: 2.9 },
+        { name: 'secHand', prof: SEC_HAND, z0: 30.2, z1: 30.5, side: '#7f1d1d', top: ['#fca5a5', '#dc2626'], rate: 60, phase: PH_S, dz: 0, hub: 1.6, sec: true }
       ];
 
       function drawHands3D(t) {
@@ -1656,16 +1661,44 @@
         bg.addColorStop(0, '#141b29'); bg.addColorStop(1, '#05070c');
         ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
 
-        const S = Math.min(W, H) / 150;
-        const cx = W * 0.63, cy = H * 0.74;
+        const S = Math.min(W, H) / 84;
+        const cx = W * 0.6, cy = H * 0.72;
         const yaw = 0.55 + 0.28 * Math.sin(t * 0.18);
-        const el = 0.42, ce = Math.cos(el), se = Math.sin(el);
+        const el = 0.36, ce = Math.cos(el), se = Math.sin(el);
         const cyw = Math.cos(yaw), syw = Math.sin(yaw);
         const ex = state.explode;
         const proj = (x, y, z) => {
           const xr = x * cyw - y * syw, yr = x * syw + y * cyw;
           return [cx + xr * S, cy - z * ce * S + yr * se * S];
         };
+        // Справжній циліндр: бічна поверхня з металевим відблиском, верхній торець і мітка обертання
+        function drawCyl3D(it) {
+          const p = it.p, r = p.cyl;
+          const c0 = proj(0, 0, it.z0), c1 = proj(0, 0, it.z1);
+          const rx = r * S, ry = r * S * se;
+          ctx.beginPath();
+          ctx.moveTo(c0[0] + rx, c0[1]);
+          ctx.ellipse(c0[0], c0[1], rx, ry, 0, 0, Math.PI, false);
+          ctx.lineTo(c1[0] - rx, c1[1]);
+          ctx.ellipse(c1[0], c1[1], rx, ry, 0, Math.PI, 0, true);
+          ctx.closePath();
+          const g = ctx.createLinearGradient(c0[0] - rx, 0, c0[0] + rx, 0);
+          g.addColorStop(0, p.side); g.addColorStop(0.32, p.top[0]); g.addColorStop(0.55, p.top[1]); g.addColorStop(1, p.side);
+          ctx.fillStyle = g; ctx.fill();
+          // мітка, що обертається разом із трубкою — видно різну швидкість обертання
+          const th = it.ang;
+          const mx = r * Math.cos(th), my = r * Math.sin(th);
+          const xr = mx * cyw - my * syw, yr = mx * syw + my * cyw;
+          if (yr > 0) {
+            ctx.beginPath();
+            ctx.moveTo(c0[0] + xr * S, c0[1] + yr * se * S);
+            ctx.lineTo(c1[0] + xr * S, c1[1] + yr * se * S);
+            ctx.strokeStyle = `rgba(255,255,255,${0.75 * yr / r})`; ctx.lineWidth = Math.max(1.5, r * S * 0.18); ctx.stroke();
+          }
+          ctx.beginPath(); ctx.ellipse(c1[0], c1[1], rx, ry, 0, 0, TAU);
+          ctx.fillStyle = p.top[0]; ctx.fill();
+          ctx.strokeStyle = 'rgba(10,14,22,0.5)'; ctx.lineWidth = 0.8; ctx.stroke();
+        }
         // Видимий час: секундна стрілка — 1 оберт за 8 с, хвилинна в 60 разів повільніше, годинна ще в 12
         const wMin = TAU / 8 / 60;
         const tt = t;
@@ -1674,8 +1707,12 @@
           const lift = ex * p.dz;
           const ang = -Math.PI / 2 + 0.7 + wMin * p.rate * tt * 1 + (p.phase || 0);
           const pcx = p.cx || 0, pcy = p.cy || 0;
+          if (p.cyl) {
+            for (const [a0, a1] of p.segs) items.push({ p, cylItem: true, z0: a0 + lift, z1: a1 + lift, ang, depth: (a0 + lift) * 1000 + 0.5 });
+            continue;
+          }
           const z0 = p.z0 + lift, z1 = p.z1 + lift;
-          const n = Math.max(2, Math.min(16, Math.ceil(((z1 - z0) * S * ce) / 2.2)));
+          const n = Math.max(2, Math.min(24, Math.ceil(((z1 - z0) * S * ce) / 1.2)));
           for (let i = 0; i <= n; i++) {
             const z = z0 + ((z1 - z0) * i) / n;
             items.push({ p, z, top: i === n, ang, pcx, pcy, depth: z * 1000 + (pcx * syw + pcy * cyw) });
@@ -1683,6 +1720,7 @@
         }
         items.sort((u, v) => u.depth - v.depth);
         for (const it of items) {
+          if (it.cylItem) { drawCyl3D(it); continue; }
           const p = it.p, c = Math.cos(it.ang), s = Math.sin(it.ang);
           const pts = p.prof.map(([x, y]) => proj(it.pcx + x * c - y * s, it.pcy + x * s + y * c, it.z));
           ctx.beginPath();
@@ -1722,33 +1760,30 @@
         }
         ctx.globalAlpha = Math.min(1, a * 1.05);
 
-        // Підписи (з'являються, коли деталі рознесені)
-        const la = a * Math.max(0, Math.min(1, (ex - 0.55) / 0.35)) * (state.labelsOn ? 1 : 0);
+        // Підписи — того ж кольору, що й група деталей; вказують на трубку, на якій сидить стрілка
+        const la = a * Math.max(0, Math.min(1, (state.handsT - 1.2) / 0.8)) * (state.labelsOn ? 1 : 0);
         if (la > 0.02) {
           ctx.globalAlpha = la;
-          const tipOf = (name, len) => {
-            const p = PARTS3D.find((q) => q.name === name);
-            const ang = -Math.PI / 2 + 0.7 + wMin * p.rate * tt;
-            const z = p.z1 + ex * p.dz;
-            return proj(Math.cos(ang) * len, Math.sin(ang) * len, z);
-          };
+          // точка на поверхні трубки, повернута до глядача
+          const onTube = (r, z) => proj(r * syw, r * cyw, z);
           const tagS = (q, dx, dy, text, col) => {
             const tx = q[0] + dx, ty = q[1] + dy;
             ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(tx, ty);
-            ctx.strokeStyle = 'rgba(220,228,240,0.45)'; ctx.lineWidth = 1; ctx.stroke();
-            ctx.beginPath(); ctx.arc(q[0], q[1], 3, 0, TAU); ctx.fillStyle = col; ctx.fill();
-            ctx.font = '600 15px "Inter", "Segoe UI", system-ui, sans-serif';
+            ctx.strokeStyle = col; ctx.globalAlpha = la * 0.6; ctx.lineWidth = 1.2; ctx.stroke();
+            ctx.globalAlpha = la;
+            ctx.beginPath(); ctx.arc(q[0], q[1], 3.5, 0, TAU); ctx.fillStyle = col; ctx.fill();
+            ctx.font = '600 16px "Inter", "Segoe UI", system-ui, sans-serif';
             const w = ctx.measureText(text).width;
-            const bx = dx < 0 ? tx - w - 18 : tx;
-            ctx.fillStyle = 'rgba(8,11,18,0.82)'; roundRect(bx, ty - 15, w + 18, 28, 8); ctx.fill();
+            const bx = dx < 0 ? tx - w - 20 : tx;
+            ctx.fillStyle = 'rgba(8,11,18,0.85)'; roundRect(bx, ty - 16, w + 20, 32, 9); ctx.fill();
+            ctx.strokeStyle = col; ctx.globalAlpha = la * 0.5; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = la;
             ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-            ctx.fillText(text, bx + 9, ty);
+            ctx.fillText(text, bx + 10, ty);
           };
-          tagS(tipOf('secHand', 30), 120, -40, 'Секундна — на тонкій осі всередині', '#fca5a5');
-          tagS(tipOf('minHand', 22), 140, 20, 'Хвилинна — на хвилинному трибі', '#93c5fd');
-          tagS(tipOf('hourHand', 14), -150, 10, 'Годинна — на трубці годинного колеса', '#93c5fd');
-          tagS(proj(16.8 + 12, 0, 5 + ex * 9), 150, 50, 'Вексельне колесо: 12 → 36, 10 → 40 = 1 : 12', '#fcd34d');
-          tagS(proj(-4, 0, 4.5 + ex * 9), -170, 60, 'Хвилинний триб сидить на осі на тертя', '#e2e8f0');
+          tagS(onTube(0.95, 27), 230, -60, 'Секундна — на осі в самому центрі', '#fca5a5');
+          tagS(onTube(2.9, 20), 250, 10, 'Хвилинна — на хвилинному трибі', '#7dd3fc');
+          tagS(onTube(4.4, 12.5), -260, -40, 'Годинна — на трубці годинного колеса', '#fcd34d');
+          tagS(proj(16.8 + 12.6 * syw, 12.6 * cyw, 4.8), 170, 70, 'Вексельне колесо: зменшує швидкість у 12 разів', '#e2e8f0');
         }
         ctx.restore();
       }
@@ -1810,7 +1845,7 @@
 
         updateWinding(dt);
         state.handsT += dt;
-        const exT = state.scene === SC.hands && state.handsT > 1.6 ? 1 : 0;
+        const exT = 0;
         state.explode += (exT - state.explode) * (1 - Math.exp(-1.6 * dt));
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
