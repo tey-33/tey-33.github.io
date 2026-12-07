@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Механічний годинник — як він працює</title>
+  <style>
+    :root {
+      --ink: #e8edf5;
+      --muted: #8b97ab;
+      --gold: #f2c26b;
+      --rose: #ff6b81;
+      --sky: #5cc8ff;
+      --panel: rgba(12, 17, 28, 0.72);
+      --line: rgba(255, 255, 255, 0.09);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden;
+      background: #05070c; color: var(--ink);
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+    /* Заголовок сцени */
+    #caption {
+      position: fixed; left: clamp(20px, 4vw, 56px); top: clamp(18px, 4vh, 44px);
+      max-width: min(560px, 46vw); pointer-events: none;
+      transition: opacity .6s ease, transform .6s ease;
+    }
+    #caption.hidden { opacity: 0; transform: translateY(-8px); }
+    #capStep { font-size: 13px; letter-spacing: .18em; color: var(--gold); font-weight: 600; text-transform: uppercase; }
+    #capTitle { margin: 6px 0 8px; font-size: clamp(24px, 2.6vw, 38px); font-weight: 650; letter-spacing: -.01em; line-height: 1.15; }
+    #capSub { font-size: clamp(14px, 1.25vw, 18px); line-height: 1.5; color: #b6c0d1; }
+
+    /* Фази спуску (лише в сцені 3) */
+    #phases {
+      position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%);
+      display: flex; gap: 6px; padding: 6px; border-radius: 16px;
+      background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(10px);
+      transition: opacity .5s ease; pointer-events: none;
+    }
+    #phases.hidden { opacity: 0; }
+    .ph {
+      font-size: clamp(13px, 1.1vw, 16px); font-weight: 600; padding: 9px 16px; border-radius: 11px;
+      color: #5f6b80; transition: background .15s, color .15s, box-shadow .15s; white-space: nowrap;
+    }
+    .ph .n { opacity: .55; margin-right: 6px; font-weight: 500; }
+    .ph.on { color: #0b0f17; }
+    .ph[data-k="unlock"].on { background: #f2c26b; box-shadow: 0 0 22px rgba(242,194,107,.45); }
+    .ph[data-k="imp"].on    { background: #ff6b81; box-shadow: 0 0 22px rgba(255,107,129,.5); }
+    .ph[data-k="drop"].on   { background: #ffe066; box-shadow: 0 0 22px rgba(255,224,102,.5); }
+    .ph[data-k="lock"].on   { background: #5cc8ff; box-shadow: 0 0 22px rgba(92,200,255,.45); }
+    #freeNote { position: absolute; left: 0; right: 0; top: -28px; text-align: center; font-size: 13px; color: var(--muted); white-space: pre; }
+
+    /* Нижня панель керування: з'являється при русі миші */
+    #controls {
+      position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 4px; padding: 6px;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
+      backdrop-filter: blur(10px); transition: opacity .45s ease;
+    }
+    #controls.idle { opacity: 0; pointer-events: none; }
+    #controls button {
+      all: unset; cursor: pointer; height: 34px; min-width: 34px; padding: 0 10px; border-radius: 999px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      color: #c9d2e0; font-size: 13px; font-weight: 600;
+    }
+    #controls button:hover { background: rgba(255,255,255,.08); }
+    #controls .dot { min-width: 34px; padding: 0; }
+    #controls .dot span { width: 8px; height: 8px; border-radius: 99px; background: #4a5568; transition: all .25s; }
+    #controls .dot.active span { width: 26px; background: var(--gold); }
+    #controls .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+    #controls svg { width: 17px; height: 17px; }
+    #controls .on { color: var(--gold); }
+
+    #hint {
+      position: fixed; right: 22px; bottom: 26px; font-size: 12px; color: var(--muted);
+      transition: opacity 1s ease; pointer-events: none;
+    }
+    #hint.hidden { opacity: 0; }
+    kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid #39445a; color: #c9d2e0; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="caption">
+    <div id="capStep">1 / 4</div>
+    <div id="capTitle"></div>
+    <div id="capSub"></div>
+  </div>
+
+  <div id="phases" class="hidden">
+    <div id="freeNote"></div>
+    <div class="ph" data-k="unlock"><span class="n">1</span>Відмикання</div>
+    <div class="ph" data-k="imp"><span class="n">2</span>Імпульс</div>
+    <div class="ph" data-k="drop"><span class="n">3</span>Падіння</div>
+    <div class="ph" data-k="lock"><span class="n">4</span>Замикання</div>
+  </div>
+
+  <div id="controls">
+    <button id="prevBtn" title="Попередня сцена (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <button class="dot" data-s="0" title="1. Загальна будова"><span></span></button>
+    <button class="dot" data-s="1" title="2. Балансир і вилка"><span></span></button>
+    <button class="dot" data-s="2" title="3. Анкерний спуск, сповільнено"><span></span></button>
+    <button class="dot" data-s="3" title="4. Ритм"><span></span></button>
+    <button id="nextBtn" title="Наступна сцена (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
+    <span class="sep"></span>
+    <button id="pauseBtn" title="Пауза (Пробіл)"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+    <button id="soundBtn" title="Звук «тік-так» (M)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor"/><path id="sndWave" d="M16 9a4 4 0 010 6M19 6a8 8 0 010 12" opacity=".25"/></svg></button>
+    <button id="fsBtn" title="Повний екран (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+
+  <div id="hint"><kbd>←</kbd> <kbd>→</kbd> сцени · <kbd>Пробіл</kbd> пауза · <kbd>F</kbd> повний екран</div>
+
+  <script>
+    (function () {
+      'use strict';
+      const DEG = Math.PI / 180;
+      const TAU = Math.PI * 2;
+
+      // --- 1. ГЕОМЕТРІЯ КАЛІБРУ ---------------------------------------------------
+      const ESC_E = { x: -58, y: 50.5 };
+      const LINE_PSI = Math.atan2(35.5, 58);          // напрям «колесо → вилка → балансир»
+      const U = { x: Math.cos(LINE_PSI), y: Math.sin(LINE_PSI) };
+      const ESC = {
+        D: 36.4,                 // відстань між осями анкерного колеса та вилки (тангенційна схема)
+        N: 15,
+        Rl: 31.5,                // коло кутів замикання зубців
+        Rh: 32.5,                // коло п'ят «клубу»
+        Rr: 23.5,                // коло основ зубців
+        CLUB: 3.0 * DEG,
+        FRONT: 6.5 * DEG,
+        BACK: 19.0 * DEG,
+        AMAX: 7.5 * DEG,         // вилка біля обмежувального штифта
+        AU: 5.0 * DEG,           // межа площини замикання (2.5° замикання)
+        pallets: {
+          // у системі вилки: початок — вісь вилки, вісь X — до балансира
+          E: { L: [-8.693, -18.4115], X: [-8.7393, -13.6825], v: [0.9901, -0.1405], len: 12, name: 'вхідна' },
+          X: { L: [-6.9616, 14.7382], X: [-10.7633, 16.5573], v: [0.844, 0.5363], len: 12, name: 'вихідна' }
+        },
+        arms: {
+          E: [[-3.939, -20.5], [3.586, -21.568], [3.933, -14.067], [4.1, 0.0], [3.603, 1.528], [2.303, 2.473], [0.697, 2.473], [-3.592, -12.999]],
+          X: [[-6.028, 21.225], [0.697, -2.473], [2.303, -2.473], [3.603, -1.528], [4.1, 0.0], [4.424, 20.314], [-0.88, 24.496]]
+        }
+      };
+      ESC.P = TAU / ESC.N;
+      const FORK = { x: ESC_E.x + ESC.D * U.x, y: ESC_E.y + ESC.D * U.y };   // (-26.95, 69.50)
+      const LEVER_LEN = 82;
+      const BAL = { x: FORK.x + LEVER_LEN * U.x, y: FORK.y + LEVER_LEN * U.y, r: 62 };
+      // Імпульсний камінь: радіус підібрано, щоб кут підйому балансира = 2×26° = 52°
+      const LIFT_HALF = 26 * DEG;
+      const PIN_R = (LEVER_LEN * Math.tan(ESC.AMAX)) / (Math.sin(LIFT_HALF) + Math.tan(ESC.AMAX) * Math.cos(LIFT_HALF));
+      const ROLLER_R = 22;
+      const SAFETY_R = 12;
+      const DART_TIP = LEVER_LEN * Math.cos(ESC.AMAX) - Math.sqrt((SAFETY_R + 0.8) ** 2 - (LEVER_LEN * Math.sin(ESC.AMAX)) ** 2);
+      const CRESCENT_HALF = 27 * DEG;
+      const BANK_R = 36;
+      const BANK_PIN_R = 2.0;
+      const BANK_GAMMA = ESC.AMAX + Math.asin((2.39 + BANK_PIN_R) / BANK_R);
+      // Контур вилки (верхня половина, дзеркалиться): хвостовик, паз, скошені ріжки
+      const FORK_HALF = [[3.2, -2.6], [54, -2.3], [56, -5.4], [63, -6.8], [69.2, -10.6], [70.6, -9.2], [65.6, -3.85], [63.7, -1.95], [59.5, -1.95]];
+      const FORK_POLY = FORK_HALF.concat(FORK_HALF.slice().reverse().map(([x, y]) => [x, -y]));
+
+      // Колісна система: передаточні числа відповідають кількості зубців
+      const TRAIN = {
+        barrel: { x: 145, y: -52, teeth: 75, arborR: 22 },
+        center: { x: 32, y: -10, teeth: 60, pinion: 10 },
+        third: { x: -32, y: -47, teeth: 64, pinion: 8 },
+        fourth: { x: -78, y: -4, pinion: 8 },
+        escPinion: 6
+      };
+      function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+      (function solveTrainRadii() {
+        const dBC = dist(TRAIN.barrel, TRAIN.center);
+        TRAIN.barrel.r = dBC * TRAIN.barrel.teeth / (TRAIN.barrel.teeth + TRAIN.center.pinion);
+        TRAIN.center.pinionR = dBC - TRAIN.barrel.r;
+        const dCT = dist(TRAIN.center, TRAIN.third);
+        TRAIN.center.r = dCT * TRAIN.center.teeth / (TRAIN.center.teeth + TRAIN.third.pinion);
+        TRAIN.third.pinionR = dCT - TRAIN.center.r;
+        const dTF = dist(TRAIN.third, TRAIN.fourth);
+        TRAIN.third.r = dTF * TRAIN.third.teeth / (TRAIN.third.teeth + TRAIN.fourth.pinion);
+        TRAIN.fourth.pinionR = dTF - TRAIN.third.r;
+        TRAIN.dFE = dist(TRAIN.fourth, ESC_E);
+      })();
+      function fourthTeethFor(freq) { return 6 * Math.round(4 * freq); }       // 60 / 72 / 96
+      function fourthGeom(freq) {
+        const z = fourthTeethFor(freq);
+        const r = TRAIN.dFE * z / (z + TRAIN.escPinion);
+        return { z, r, escPinionR: TRAIN.dFE - r };
+      }
+      const PLATE_R = 278;
+      const CROWN = { x: 300, y: 0, w: 18, h: 46 };
+      const CROWN_WHEEL = { x: 242, y: 0, r: 24.06, teeth: 22 };
+      const MAX_RESERVE_HOURS = 42.0;
+      const BARREL_TURNS_FULL = MAX_RESERVE_HOURS / 7.5;
+
+      // --- 2. ВЕКТОРНІ ДОПОМІЖНІ ФУНКЦІЇ ----------------------------------------
+      function rot(a, p) { const c = Math.cos(a), s = Math.sin(a); return [c * p[0] - s * p[1], s * p[0] + c * p[1]]; }
+      function forkToWheel(p, a) { const q = rot(a, p); return [ESC.D + q[0], q[1]]; }          // система колеса (початок — вісь колеса)
+      function forkToWorld(p, a) { const q = rot(LINE_PSI + a, p); return { x: FORK.x + q[0], y: FORK.y + q[1] }; }
+      function wheelToWorld(p) { const q = rot(LINE_PSI, p); return { x: ESC_E.x + q[0], y: ESC_E.y + q[1] }; }
+      function norm(p) { return Math.hypot(p[0], p[1]); }
+      function circleLine(p0, d, R) {
+        const a = d[0] * d[0] + d[1] * d[1], b = 2 * (p0[0] * d[0] + p0[1] * d[1]), c = p0[0] * p0[0] + p0[1] * p0[1] - R * R;
+        const disc = b * b - 4 * a * c;
+        if (disc < 0) return [];
+        const s = Math.sqrt(disc);
+        return [(-b - s) / (2 * a), (-b + s) / (2 * a)];
+      }
+
+      // --- 3. КІНЕМАТИКА СПУСКУ -------------------------------------------------
+      const C0 = [ESC.Rl, 0];
+      const HEEL = [ESC.Rh * Math.cos(-ESC.CLUB), ESC.Rh * Math.sin(-ESC.CLUB)];
+      function palL(p, a) { return forkToWheel(p.L, a); }
+      function palX(p, a) { return forkToWheel(p.X, a); }
+      function lockAngle(p, a) {
+        const L = palL(p, a), v = rot(a, p.v);
+        const ts = circleLine(L, v, ESC.Rl).filter((t) => t >= -1e-6 && t <= p.len);
+        if (!ts.length) return null;
+        const t = Math.min(...ts);
+        return Math.atan2(L[1] + t * v[1], L[0] + t * v[0]);
+      }
+      function imp1Angle(p, a) {
+        const L = palL(p, a), X = palX(p, a), d = [X[0] - L[0], X[1] - L[1]];
+        const ts = circleLine(L, d, ESC.Rl).filter((t) => t >= -1e-6 && t <= 1 + 1e-6);
+        if (!ts.length) return null;
+        const t = Math.min(...ts);
+        return Math.atan2(L[1] + t * d[1], L[0] + t * d[0]);
+      }
+      function imp2Angle(p, a) {
+        const X = palX(p, a), rho = norm(X), d = [HEEL[0] - C0[0], HEEL[1] - C0[1]];
+        const ts = circleLine(C0, d, rho).filter((t) => t >= -1e-6 && t <= 1 + 1e-6);
+        if (!ts.length) return null;
+        const t = Math.min(...ts);
+        return Math.atan2(X[1], X[0]) - Math.atan2(C0[1] + t * d[1], C0[0] + t * d[0]);
+      }
+      function solveRadius(fn, R, a0, a1) {
+        let f0 = norm(fn(a0)) - R;
+        for (let i = 0; i < 70; i++) {
+          const m = (a0 + a1) / 2, fm = norm(fn(m)) - R;
+          if (fm * f0 > 0) { a0 = m; f0 = fm; } else a1 = m;
+        }
+        return (a0 + a1) / 2;
+      }
+      const TH = {};
+      for (const [key, sg] of [['E', 1], ['X', -1]]) {
+        const p = ESC.pallets[key];
+        TH[key] = {
+          sg,
+          aU: solveRadius((a) => palL(p, a), ESC.Rl, -sg * 1.5 * ESC.AMAX, sg * 1.5 * ESC.AMAX),
+          a1: solveRadius((a) => palX(p, a), ESC.Rl, -sg * 1.5 * ESC.AMAX, sg * 2 * ESC.AMAX),
+          ae: solveRadius((a) => palX(p, a), ESC.Rh, -sg * 1.5 * ESC.AMAX, sg * 3 * ESC.AMAX)
+        };
+      }
+      function nearestEquivalent(c, ref) { return c + ESC.P * Math.round((ref - c) / ESC.P); }
+      function equivalentAbove(c, ref) { return c + ESC.P * Math.ceil((ref - c) / ESC.P - 1e-9); }
+
+      // Кут вилки, заданий імпульсним каменем (до обмеження штифтами)
+      function pinForkAngle(phi) { return Math.atan2(-PIN_R * Math.sin(phi), LEVER_LEN - PIN_R * Math.cos(phi)); }
+      function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+      // Камінь перебуває в пазу лише в зоні підйому |φ| < 26°; поза нею вилка лежить на штифті
+      function pinInSlot(phi) { return Math.abs(phi) < LIFT_HALF; }
+      function forkAngleFromBalance(phi) {
+        return pinInSlot(phi) ? clamp(pinForkAngle(phi), -ESC.AMAX, ESC.AMAX) : (phi > 0 ? -ESC.AMAX : ESC.AMAX);
+      }      // --- 6. ЗВУК -----------------------------------------------------------
+      function initAudioOnUserGesture() {
+        if (!state.audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) state.audioCtx = new AC();
+        }
+        if (state.audioCtx && state.audioCtx.state === 'suspended') state.audioCtx.resume();
+      }
+      function playTickSound(isEntry, amplitudeFactor) {
+        if (!state.audioEnabled || !state.audioCtx || amplitudeFactor < 0.15) return;
+        try {
+          const ctx = state.audioCtx;
+          if (ctx.state !== 'running') return;
+          const now = ctx.currentTime;
+          const gainLevel = Math.min(0.26, 0.22 * amplitudeFactor);
+          const osc = ctx.createOscillator();
+          const oscGain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(isEntry ? 4700 : 3950, now);
+          osc.frequency.exponentialRampToValueAtTime(1150, now + 0.012);
+          oscGain.gain.setValueAtTime(gainLevel, now);
+          oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.014);
+          osc.connect(oscGain); oscGain.connect(ctx.destination);
+          osc.start(now); osc.stop(now + 0.015);
+          const bufferSize = Math.floor(ctx.sampleRate * 0.015);
+          const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = noiseBuffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.28));
+          const noise = ctx.createBufferSource();
+          noise.buffer = noiseBuffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass'; filter.frequency.value = isEntry ? 3150 : 2650; filter.Q.value = 4.5;
+          const noiseGain = ctx.createGain();
+          noiseGain.gain.setValueAtTime(gainLevel * 0.85, now);
+          noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.015);
+          noise.connect(filter); filter.connect(noiseGain); noiseGain.connect(ctx.destination);
+          noise.start(now);
+        } catch (e) { /* фонова вкладка */ }
+      }      // --- 7. ФІЗИКА (з підкроками, щоб жодна фаза не «перестрибувалась») -----------
+      const SUBSTEP = 0.0004;            // 0.4 мс симуляційного часу
+      const DROP_RATE = 8000 * DEG;      // кутова швидкість вільного падіння колеса (падіння ≈ 0.3 мс)
+
+      function stepEscapement(alpha, h) {
+        const e = state.esc;
+        if (e.mode === 'drop') {
+          const other = e.pal === 'E' ? 'X' : 'E';
+          const la = lockAngle(ESC.pallets[other], alpha);
+          if (la === null) { e.W += DROP_RATE * h; return; }
+          const target = equivalentAbove(la, e.dropStartW);
+          e.W = Math.min(target, e.W + DROP_RATE * h);
+          if (e.W >= target - 1e-12) {
+            e.W = target;
+            e.pal = other; e.mode = 'engaged'; e.phase = 'lock';
+            onLanding(other);
+          }
+          return;
+        }
+        const p = ESC.pallets[e.pal];
+        const th = TH[e.pal];
+        const s = th.sg * alpha;
+        let c;
+        if (s <= th.sg * th.aU) { c = lockAngle(p, alpha); e.phase = 'lock'; }
+        else if (s <= th.sg * th.a1) { c = imp1Angle(p, alpha); e.phase = 'imp'; }
+        else if (s <= th.sg * th.ae) { c = imp2Angle(p, alpha); e.phase = 'imp'; }
+        else {
+          c = imp2Angle(p, th.ae);
+          if (c !== null) e.W = nearestEquivalent(c, e.W);
+          e.mode = 'drop'; e.phase = 'drop'; e.dropStartW = e.W;
+          stepEscapement(alpha, h);
+          return;
+        }
+        if (c !== null) e.W = nearestEquivalent(c, e.W);
+      }      function drawSpokedGear(ctx, o) {
+        const { x, y, radius, teeth, angle, rimWidth = 7, spokes = 5, hubRadius = 9, fillLight = '#fbbf24', fillMid = '#d97706', fillDark = '#92400e',
+          strokeColor = '#78350f', isHighlighted = false, toothHeight = 4.2, showMarker = true } = o;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        if (isHighlighted) { ctx.shadowColor = 'rgba(251, 191, 36, 0.55)'; ctx.shadowBlur = 18; }
+        const outerR = radius + toothHeight * 0.5;
+        const rootR = radius - toothHeight * 0.5;
+        const innerRimR = Math.max(hubRadius + 2, rootR - rimWidth);
+        const step = TAU / teeth;
+        ctx.beginPath();
+        for (let i = 0; i < teeth; i++) {
+          const a0 = i * step;
+          const pts = [[a0, rootR], [a0 + step * 0.14, rootR], [a0 + step * 0.3, outerR], [a0 + step * 0.56, outerR], [a0 + step * 0.72, rootR]];
+          pts.forEach(([a, r], j) => { const px = Math.cos(a) * r, py = Math.sin(a) * r; if (i === 0 && j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+        }
+        ctx.closePath();
+        if (spokes > 0 && innerRimR > hubRadius + 3) {
+          const spokeAngle = TAU / spokes;
+          const halfGap = Math.min(0.16, 4.5 / innerRimR);
+          for (let s = 0; s < spokes; s++) {
+            const sa0 = s * spokeAngle + halfGap, sa1 = (s + 1) * spokeAngle - halfGap;
+            ctx.moveTo(Math.cos(sa0) * innerRimR, Math.sin(sa0) * innerRimR);
+            ctx.arc(0, 0, innerRimR, sa0, sa1, false);
+            ctx.lineTo(Math.cos(sa1) * hubRadius, Math.sin(sa1) * hubRadius);
+            ctx.arc(0, 0, hubRadius, sa1, sa0, true);
+            ctx.closePath();
+          }
+        }
+        const grad = ctx.createRadialGradient(-radius * 0.25, -radius * 0.25, hubRadius * 0.3, 0, 0, outerR);
+        grad.addColorStop(0, fillLight); grad.addColorStop(0.65, fillMid); grad.addColorStop(1, fillDark);
+        ctx.fillStyle = grad;
+        ctx.fill('evenodd');
+        ctx.lineWidth = isHighlighted ? 1.5 : 0.7;
+        ctx.strokeStyle = isHighlighted ? '#fef08a' : strokeColor;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        if (showMarker && innerRimR > hubRadius + 4) {
+          ctx.beginPath();
+          ctx.arc((innerRimR + rootR) * 0.5, 0, 2.0, 0, TAU);
+          ctx.fillStyle = '#fef3c7';
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawPinion(ctx, x, y, pinionR, leaves, angle) {
+        const m = (2 * pinionR) / leaves;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        const outerR = pinionR + 0.9 * m, rootR = Math.max(0.6, pinionR - 1.15 * m);
+        const step = TAU / leaves;
+        ctx.beginPath();
+        for (let i = 0; i < leaves; i++) {
+          const a0 = i * step;
+          const pts = [[a0, rootR], [a0 + step * 0.22, outerR], [a0 + step * 0.48, outerR], [a0 + step * 0.7, rootR]];
+          pts.forEach(([a, r], j) => { const px = Math.cos(a) * r, py = Math.sin(a) * r; if (i === 0 && j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fill();
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawJewel(ctx, x, y, r = 3.6) {
+        ctx.beginPath(); ctx.arc(x, y, r * 1.5, 0, TAU); ctx.fillStyle = '#f59e0b'; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = '#f43f5e'; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, r * 0.38, 0, TAU); ctx.fillStyle = '#e2e8f0'; ctx.fill();
+      }
+
+      function drawMainspringBarrel(ctx, barrelAngle, arborAngle, reserve, isHighlighted) {
+        const { x, y, r, teeth, arborR } = TRAIN.barrel;
+        const m = (2 * r) / teeth;
+        drawSpokedGear(ctx, { x, y, radius: r, teeth, angle: barrelAngle, rimWidth: 8, spokes: 0, hubRadius: arborR, fillLight: '#f59e0b', fillMid: '#b45309', fillDark: '#78350f', isHighlighted, toothHeight: 2.1 * m, showMarker: true });
+        ctx.save();
+        ctx.translate(x, y);
+        const cavityR = r - 10;
+        ctx.beginPath(); ctx.arc(0, 0, cavityR, 0, TAU); ctx.fillStyle = '#0f172a'; ctx.fill();
+        ctx.lineWidth = 1.5; ctx.strokeStyle = '#92400e'; ctx.stroke();
+        // Пружина: внутрішній кінець — на валу (arborAngle), зовнішній — на стінці барабана (barrelAngle)
+        const turns = 6 + reserve * 4;
+        const samples = 320;
+        const innerStartR = arborR + 3, outerEndR = cavityR - 3;
+        const innerAnchor = arborAngle;
+        ctx.beginPath();
+        for (let i = 0; i <= samples; i++) {
+          const t = i / samples;
+          const concentration = 1 + reserve * 2.4;
+          const radialNorm = Math.pow(t, 1 / concentration);
+          const currentR = innerStartR + radialNorm * (outerEndR - innerStartR);
+          // кут лінійно між закріпленнями з урахуванням кількості витків
+          const theta = innerAnchor + t * turns * TAU;
+          const px = Math.cos(theta) * currentR, py = Math.sin(theta) * currentR;
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = isHighlighted ? '#38bdf8' : '#94a3b8';
+        ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.stroke();
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)'; ctx.lineWidth = 0.9; ctx.stroke();
+        // Вал
+        ctx.save();
+        ctx.rotate(arborAngle);
+        ctx.beginPath(); ctx.arc(0, 0, arborR, 0, TAU);
+        const ag = ctx.createRadialGradient(-5, -5, 2, 0, 0, arborR);
+        ag.addColorStop(0, '#e2e8f0'); ag.addColorStop(1, '#475569');
+        ctx.fillStyle = ag; ctx.fill();
+        ctx.lineWidth = 1.2; ctx.strokeStyle = '#1e293b'; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-arborR + 4, 0); ctx.lineTo(arborR - 2, 0);
+        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.restore();
+        ctx.restore();
+      }
+
+      // Анкерне колесо: зубці будуються з тієї ж геометрії, що використовується в розрахунку контакту
+      function drawEscapeWheel(ctx, worldAngle, isHighlighted) {
+        const { Rl, Rh, Rr, CLUB, FRONT, BACK, N, P } = ESC;
+        ctx.save();
+        ctx.translate(ESC_E.x, ESC_E.y);
+        ctx.rotate(worldAngle);
+        if (isHighlighted) { ctx.shadowColor = 'rgba(251, 191, 36, 0.65)'; ctx.shadowBlur = 16; }
+        const pol = (a, r) => [Math.cos(a) * r, Math.sin(a) * r];
+        ctx.beginPath();
+        for (let k = 0; k < N; k++) {
+          const b = k * P;
+          const pts = [pol(b - BACK, Rr), pol(b - CLUB, Rh), pol(b, Rl), pol(b - FRONT, Rr)];
+          if (k === 0) ctx.moveTo(...pts[0]); else ctx.lineTo(...pts[0]);
+          ctx.lineTo(...pts[1]); ctx.lineTo(...pts[2]); ctx.lineTo(...pts[3]);
+          ctx.arc(0, 0, Rr, b - FRONT, b + P - BACK, false);
+        }
+        ctx.closePath();
+        const rimIn = Rr - 4.5, hubR = 5.5, spokes = 4;
+        for (let s = 0; s < spokes; s++) {
+          const sa0 = (s * TAU) / spokes + 0.2, sa1 = ((s + 1) * TAU) / spokes - 0.2;
+          ctx.moveTo(Math.cos(sa0) * rimIn, Math.sin(sa0) * rimIn);
+          ctx.arc(0, 0, rimIn, sa0, sa1, false);
+          ctx.lineTo(Math.cos(sa1) * hubR, Math.sin(sa1) * hubR);
+          ctx.arc(0, 0, hubR, sa1, sa0, true);
+          ctx.closePath();
+        }
+        const grad = ctx.createRadialGradient(-6, -6, 3, 0, 0, Rh);
+        grad.addColorStop(0, '#fde68a'); grad.addColorStop(0.55, '#f59e0b'); grad.addColorStop(1, '#b45309');
+        ctx.fillStyle = grad;
+        ctx.fill('evenodd');
+        ctx.lineWidth = isHighlighted ? 0.9 : 0.55;
+        ctx.strokeStyle = isHighlighted ? '#fef08a' : '#78350f';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        // Маркер зубця №0 — щоб було легко стежити за кроком 12°
+        const tip = pol(0, Rl - 1.2);
+        ctx.beginPath(); ctx.arc(tip[0] * 0.86, tip[1] * 0.86, 1.1, 0, TAU); ctx.fillStyle = '#0ea5e9'; ctx.fill();
+        ctx.restore();
+        drawJewel(ctx, ESC_E.x, ESC_E.y, 2.4);
+      }
+
+      function pathPoly(ctx, pts) {
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+        ctx.closePath();
+      }
+
+      // Анкерна вилка: усе малюється у системі вилки (початок — вісь вилки, X — до балансира)
+      function drawPalletFork(ctx, alpha, isHighlighted) {
+        ctx.save();
+        ctx.translate(FORK.x, FORK.y);
+        // Обмежувальні штифти (нерухомі)
+        ctx.save();
+        ctx.rotate(LINE_PSI);
+        for (const sgn of [-1, 1]) {
+          const a = sgn * BANK_GAMMA;
+          ctx.beginPath(); ctx.arc(BANK_R * Math.cos(a), BANK_R * Math.sin(a), BANK_PIN_R, 0, TAU);
+          ctx.fillStyle = '#cbd5e1'; ctx.fill(); ctx.strokeStyle = '#334155'; ctx.lineWidth = 0.6; ctx.stroke();
+        }
+        ctx.restore();
+
+        ctx.rotate(LINE_PSI + alpha);
+        // Запобіжний спис (нижній рівень, під пазом)
+        ctx.beginPath(); ctx.moveTo(50, 0); ctx.lineTo(DART_TIP, 0);
+        ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.1; ctx.lineCap = 'round'; ctx.stroke();
+
+        if (isHighlighted) { ctx.shadowColor = 'rgba(244, 63, 94, 0.55)'; ctx.shadowBlur = 14; }
+        const strokeC = isHighlighted ? '#f8fafc' : '#334155';
+        // Плечі під палети
+        for (const k of ['E', 'X']) {
+          pathPoly(ctx, ESC.arms[k]);
+          ctx.fillStyle = '#cbd5e1'; ctx.fill();
+          ctx.strokeStyle = strokeC; ctx.lineWidth = 0.6; ctx.stroke();
+        }
+        // Хвостовик і голівка з пазом
+        pathPoly(ctx, FORK_POLY);
+        ctx.fillStyle = '#b6c2d1'; ctx.fill();
+        ctx.strokeStyle = strokeC; ctx.lineWidth = 0.6; ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Рубінові палети
+        for (const k of ['E', 'X']) {
+          const p = ESC.pallets[k];
+          const L = p.L, X = p.X, v = p.v, len = p.len;
+          const active = state.esc.pal === k && state.esc.mode === 'engaged';
+          const imp = active && state.esc.phase === 'imp' && state.timeScale < 0.15;   // підсвітка лише у сповільненні (без мерехтіння)
+          pathPoly(ctx, [L, X, [X[0] + len * v[0], X[1] + len * v[1]], [L[0] + len * v[0], L[1] + len * v[1]]]);
+          if (imp) { ctx.shadowColor = '#fb7185'; ctx.shadowBlur = 12; }
+          ctx.fillStyle = imp ? '#ff4d6d' : 'rgba(225, 29, 72, 0.88)';
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = '#ffe4e6'; ctx.lineWidth = 0.35; ctx.stroke();
+          // Підсвічена робоча площина: замикання (жовта) або імпульс (біла)
+          if (state.viewMode === 'pallets' || state.viewMode === 'fork') {
+            ctx.beginPath(); ctx.moveTo(L[0], L[1]); ctx.lineTo(L[0] + 4 * v[0], L[1] + 4 * v[1]);
+            ctx.strokeStyle = '#fde047'; ctx.lineWidth = 0.45; ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(L[0], L[1]); ctx.lineTo(X[0], X[1]);
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.45; ctx.stroke();
+          }
+        }
+        ctx.restore();
+        drawJewel(ctx, FORK.x, FORK.y, 1.6);
+      }
+
+      function drawBalanceWheel(ctx, phi, isHighlighted) {
+        const { x, y, r } = BAL;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(phi);
+        if (isHighlighted) { ctx.shadowColor = 'rgba(56, 189, 248, 0.55)'; ctx.shadowBlur = 18; }
+        const rimInner = r - 7;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, TAU);
+        ctx.arc(0, 0, rimInner, 0, TAU, true);
+        const g = ctx.createLinearGradient(-r, -r, r, r);
+        g.addColorStop(0, '#fde68a'); g.addColorStop(0.5, '#f59e0b'); g.addColorStop(1, '#b45309');
+        ctx.fillStyle = g; ctx.fill('evenodd');
+        ctx.strokeStyle = isHighlighted ? '#bae6fd' : '#78350f'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.shadowBlur = 0;
+        for (let s = 0; s < 3; s++) {
+          ctx.save(); ctx.rotate((s * TAU) / 3 + 0.5);
+          ctx.beginPath(); ctx.moveTo(6, -2.2); ctx.lineTo(rimInner + 1, -1.6); ctx.lineTo(rimInner + 1, 1.6); ctx.lineTo(6, 2.2); ctx.closePath();
+          ctx.fillStyle = 'rgba(217, 119, 6, 0.85)'; ctx.fill();
+          ctx.restore();
+        }
+        for (let w = 0; w < 12; w++) {
+          ctx.save(); ctx.rotate((w * TAU) / 12);
+          ctx.fillStyle = '#e2e8f0'; ctx.fillRect(r - 0.5, -1.6, 3.5, 3.2);
+          ctx.restore();
+        }
+        // Мітка нуля обода для відліку кута
+        ctx.beginPath(); ctx.arc(r - 3.5, 0, 1.6, 0, TAU); ctx.fillStyle = '#0ea5e9'; ctx.fill();
+        ctx.restore();
+      }
+
+      function drawHairspring(ctx, phi) {
+        const { x, y } = BAL;
+        const spiralTurns = 6.2, rStart = 7.5, rEnd = 34.0, studAngle = -Math.PI * 0.68, samples = 200;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.beginPath();
+        for (let i = 0; i <= samples; i++) {
+          const t = i / samples;
+          const theta = studAngle - (1 - t) * spiralTurns * TAU + (1 - t) * phi;
+          const breathe = 1 - 0.06 * Math.sin(t * Math.PI) * (phi / 4.2);
+          const curR = (rStart + t * (rEnd - rStart)) * breathe;
+          const sx = Math.cos(theta) * curR, sy = Math.sin(theta) * curR;
+          if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)'; ctx.lineWidth = 1.3; ctx.lineCap = 'round'; ctx.stroke();
+        const sx = Math.cos(studAngle) * rEnd, sy = Math.sin(studAngle) * rEnd;
+        ctx.beginPath(); ctx.arc(sx, sy, 3.2, 0, TAU); ctx.fillStyle = '#cbd5e1'; ctx.fill(); ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.restore();
+      }
+
+      // Ролики: вісь X ролика при φ = 0 дивиться на вісь вилки
+      function drawRollers(ctx, phi, isHighlighted) {
+        const { x, y } = BAL;
+        const base = LINE_PSI + Math.PI;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(base + phi);
+        // Запобіжний ролик з виїмкою
+        ctx.beginPath();
+        ctx.arc(0, 0, SAFETY_R, CRESCENT_HALF, TAU - CRESCENT_HALF, false);
+        const notchR = SAFETY_R - 5.2;
+        ctx.lineTo(Math.cos(-CRESCENT_HALF) * notchR, Math.sin(-CRESCENT_HALF) * notchR);
+        ctx.arc(0, 0, notchR, -CRESCENT_HALF, CRESCENT_HALF, false);
+        ctx.closePath();
+        ctx.fillStyle = '#64748b'; ctx.fill(); ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 0.6; ctx.stroke();
+        // Імпульсний ролик (вищий рівень, напівпрозорий)
+        ctx.beginPath(); ctx.arc(0, 0, ROLLER_R, 0, TAU);
+        ctx.fillStyle = isHighlighted ? 'rgba(186, 230, 253, 0.32)' : 'rgba(148, 163, 184, 0.22)'; ctx.fill();
+        ctx.strokeStyle = isHighlighted ? '#bae6fd' : 'rgba(148, 163, 184, 0.7)'; ctx.lineWidth = 0.7; ctx.stroke();
+        // Імпульсний камінь (еліптичний рубін)
+        const inSlot = pinInSlot(phi) && state.timeScale < 0.15;
+        ctx.beginPath(); ctx.ellipse(PIN_R, 0, 2.4, 1.8, 0, 0, TAU);
+        if (inSlot) { ctx.shadowColor = '#fb7185'; ctx.shadowBlur = 10; }
+        ctx.fillStyle = '#f43f5e'; ctx.fill(); ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#ffe4e6'; ctx.lineWidth = 0.5; ctx.stroke();
+        ctx.restore();
+        drawJewel(ctx, x, y, 2.4);
+      }
+
+
+      function drawWindingMechanism(ctx) {
+        const isHighlighted = state.selectedPart === 'crown' || state.hoveredPart === 'crown';
+        ctx.save();
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(CROWN_WHEEL.x, -4, CROWN.x - CROWN_WHEEL.x, 8);
+        drawSpokedGear(ctx, { x: CROWN_WHEEL.x, y: CROWN_WHEEL.y, radius: CROWN_WHEEL.r, teeth: CROWN_WHEEL.teeth, angle: -state.arborAngle * 1.6, rimWidth: 5, spokes: 0, hubRadius: 5,
+          fillLight: '#cbd5e1', fillMid: '#64748b', fillDark: '#334155', strokeColor: '#1e293b', isHighlighted, toothHeight: 3.5, showMarker: true });
+        ctx.translate(CROWN.x, CROWN.y);
+        if (isHighlighted) { ctx.shadowColor = 'rgba(245, 158, 11, 0.65)'; ctx.shadowBlur = 16; }
+        const cw = CROWN.w, ch = CROWN.h;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(-cw * 0.5, -ch * 0.5, cw, ch, 5); else ctx.rect(-cw * 0.5, -ch * 0.5, cw, ch);
+        const cg = ctx.createLinearGradient(0, -ch * 0.5, 0, ch * 0.5);
+        cg.addColorStop(0, '#94a3b8'); cg.addColorStop(0.5, '#f8fafc'); cg.addColorStop(1, '#475569');
+        ctx.fillStyle = cg; ctx.fill(); ctx.strokeStyle = isHighlighted ? '#fbbf24' : '#334155'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.shadowBlur = 0;
+        const ribOffset = ((state.arborAngle * 6) % 6 + 6) % 6;
+        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.3;
+        for (let ry = -ch * 0.5 + 3 + ribOffset; ry < ch * 0.5 - 3; ry += 6) { ctx.beginPath(); ctx.moveTo(-cw * 0.45, ry); ctx.lineTo(cw * 0.45, ry); ctx.stroke(); }
+        ctx.restore();
+      }
+
+      // =====================================================================
+      // СТАН І ФІЗИКА (кінематика спуску — та сама, що перевірена в повній версії)
+      // =====================================================================
+      const state = {
+        freq: 4.0,
+        phase: 0.25,
+        currentAmplitudeDeg: 250,
+        balanceAngle: 0,
+        balanceVel: 0,
+        forkAngle: -ESC.AMAX,
+        forkVel: 0,
+        baseWatchSeconds: 10 * 3600 + 9 * 60 + 32,
+        esc: { pal: 'E', mode: 'engaged', phase: 'lock', W: 0, W0: 0, dropStartW: 0 },
+        beats: 0,
+        dropFlash: 0,
+        arborAngle: 0.6,
+        selectedPart: null,
+        hoveredPart: null,
+        viewMode: 'full',
+        timeScale: 1,
+        targetScale: 1,
+        isPaused: false,
+        simTime: 0,
+        audioEnabled: false,
+        audioCtx: null,
+        scene: -1,
+        labelsOn: true,
+        phaseKey: 'free',
+        hist: [],
+        lastHistT: -1,
+        camera: { x: 0, y: 0, zoom: 1, tx: 0, ty: 0, tz: 1 },
+        fx: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0 },
+        fxT: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0 }
+      };
+
+      function initEscapement() {
+        const A = state.currentAmplitudeDeg * DEG;
+        state.balanceAngle = A * Math.sin(state.phase);
+        const pal = forkAngleFromBalance(state.balanceAngle) < 0 ? 'E' : 'X';
+        state.forkAngle = pal === 'E' ? -ESC.AMAX : ESC.AMAX;
+        const lockA = lockAngle(ESC.pallets[pal], state.forkAngle);
+        state.esc = { pal, mode: 'engaged', phase: 'lock', W: lockA, W0: lockA, dropStartW: lockA };
+      }
+
+      function onLanding(pal) {
+        state.beats += 1;
+        state.dropFlash = 1;
+        state.lastDropT = state.simTime;
+        playTickSound(pal === 'E', 1);
+      }
+
+      function physicsSubstep(h) {
+        state.simTime += h;
+        const omega = TAU * state.freq;
+        state.phase += omega * h;
+        const A = state.currentAmplitudeDeg * DEG;
+        state.balanceAngle = A * Math.sin(state.phase);
+        state.balanceVel = A * omega * Math.cos(state.phase);
+        const prev = state.forkAngle;
+        state.forkAngle = forkAngleFromBalance(state.balanceAngle);
+        state.forkVel = (state.forkAngle - prev) / h;
+        stepEscapement(state.forkAngle, h);
+        // Запис для графіка ритму: крок 1 мс симуляційного часу
+        if (state.simTime - state.lastHistT >= 0.001) {
+          state.lastHistT = state.simTime;
+          state.hist.push({ t: state.simTime, phi: state.balanceAngle, imp: state.esc.phase === 'imp' ? 1 : 0 });
+          if (state.hist.length > 1400) state.hist.shift();
+        }
+      }
+
+      function computePhaseKey() {
+        const e = state.esc;
+        if (e.mode === 'drop') return 'drop';
+        if (e.phase === 'imp') return 'imp';
+        if (!pinInSlot(state.balanceAngle)) return 'free';
+        return state.forkAngle * state.forkVel < 0 ? 'unlock' : 'lock';
+      }
+
+      function watchSeconds() {
+        return state.baseWatchSeconds + ((state.esc.W - state.esc.W0) / TAU) * (15 / state.freq);
+      }
+      function getGearAngles() {
+        const ws = watchSeconds();
+        const t = ws - state.baseWatchSeconds;
+        return {
+          ws,
+          escape: LINE_PSI + state.esc.W,
+          fourth: -TAU * t / 60,
+          third: TAU * t / 480,
+          center: -TAU * t / 3600,
+          barrel: TAU * t / (7.5 * 3600)
+        };
+      }
+
+      // =====================================================================
+      // СЦЕНИ ПРЕЗЕНТАЦІЇ
+      // =====================================================================
+      const SCENES = [
+        {
+          title: 'Як працює механічний годинник',
+          sub: 'Заведена пружина віддає енергію, колеса передають її далі, а спуск і балансир відпускають її рівними порціями.',
+          view: { x: -118, y: 8, zoom: 1.0 },
+          speed: 1, fx: { flow: 1, labels: 1 }, viewMode: 'full'
+        },
+        {
+          title: 'Балансир — «серце» годинника',
+          sub: 'Він коливається 4 рази на секунду. Лише поблизу середнього положення камінь на балансирі входить у паз вилки й перекидає її.',
+          view: { x: -62, y: 72, zoom: 2.3 },
+          speed: 0.1, fx: { lift: 1, labels: 1, focus: 1 }, viewMode: 'escapement'
+        },
+        {
+          title: 'Анкерний спуск крок за кроком',
+          sub: 'Колесо, яке штовхає пружина, щоразу пропускає лише пів зубця. Водночас воно підштовхує балансир, щоб той не зупинився.',
+          view: { x: ESC_E.x - 12, y: ESC_E.y + 14 * U.y + 4, zoom: 4.9 },
+          speed: 'adaptive', fx: { labels: 1, focus: 1 }, viewMode: 'pallets'
+        },
+        {
+          title: 'Результат — рівний ритм',
+          sub: '4 коливання — 8 «тіків» за секунду. Кожен тік — це пів зубця анкерного колеса і ⅛ секунди на циферблаті.',
+          view: { x: -125, y: 92, zoom: 0.86 },
+          speed: 0.25, fx: { graph: 1, dial: 1 }, viewMode: 'full'
+        }
+      ];
+
+      const capEl = document.getElementById('caption');
+      const capStep = document.getElementById('capStep');
+      const capTitle = document.getElementById('capTitle');
+      const capSub = document.getElementById('capSub');
+      const phasesEl = document.getElementById('phases');
+      const stepNote = document.getElementById('freeNote');
+      let captionTimer = null;
+
+      // ---------------------------------------------------------------------
+      // ПОКРОКОВИЙ РЕЖИМ СЦЕНИ 3: кожне натискання → програє один етап і зупиняє механізм
+      // ---------------------------------------------------------------------
+      const STEPS = [
+        { ph: 'lock', scale: null,
+          sub: 'Замикання. Зубець колеса впирається в палету, тож колесо стоїть, хоча пружина постійно його тисне. Балансир тим часом коливається вільно.',
+          done: () => !pinInSlot(state.balanceAngle) && state.balanceAngle * state.balanceVel < 0 && Math.abs(state.balanceAngle) < LIFT_HALF + 0.4 * DEG },
+        { ph: 'unlock', scale: 0.001,
+          sub: 'Відмикання. Камінь балансира заходить у паз і повертає вилку. Палета відходить і відпускає зубець.',
+          done: () => state.esc.phase === 'imp' },
+        { ph: 'imp', scale: 0.004,
+          sub: 'Імпульс. Зубець ковзає по скошеній площині палети й штовхає вилку, а вилка через камінь підштовхує балансир.',
+          done: () => state.esc.mode === 'drop' },
+        { ph: 'drop', scale: 0.00022,
+          sub: 'Падіння. Колесо на мить вільне й провертається до другої палети. Удар об неї ми чуємо як «тік».',
+          done: () => state.esc.mode === 'engaged' },
+        { ph: 'lock', scale: 0.0006,
+          sub: 'Замикання на другій палеті. Колесо знову стоїть, пройшовши рівно пів зубця. Далі все повторюється в інший бік.',
+          done: () => !pinInSlot(state.balanceAngle) }
+      ];
+      const STEP = { idx: 0, running: false, snaps: [] };
+
+      function snapshot() {
+        return {
+          phase: state.phase, balanceAngle: state.balanceAngle, balanceVel: state.balanceVel,
+          forkAngle: state.forkAngle, forkVel: state.forkVel, simTime: state.simTime,
+          lastHistT: state.lastHistT, beats: state.beats, esc: Object.assign({}, state.esc)
+        };
+      }
+      function restore(sn) {
+        Object.assign(state, sn);
+        state.esc = Object.assign({}, sn.esc);
+        state.hist = state.hist.filter((h) => h.t <= sn.simTime);
+      }
+      function freeArcScale(dt) {
+        const ph = Math.abs(state.balanceAngle) / DEG;
+        const u = Math.max(0, Math.min(1, (ph - 30) / 45));
+        const sm = u * u * (3 - 2 * u);
+        const ts = Math.exp(Math.log(0.01) + (Math.log(0.25) - Math.log(0.01)) * sm);
+        return Math.min(ts, (6 * DEG) / (Math.abs(state.balanceVel) * dt + 1e-9));
+      }
+      function showStep() {
+        const st = STEPS[STEP.idx];
+        document.querySelectorAll('.ph').forEach((el) => el.classList.toggle('on', el.dataset.k === st.ph));
+        capSub.textContent = st.sub;
+        stepNote.textContent = STEP.running ? '' : (STEP.idx < STEPS.length - 1 ? '→ наступний етап   ·   ← назад' : '→ далі   ·   ← назад');
+      }
+      // Програти поточний крок миттєво до кінця (якщо доповідач натиснув → ще під час анімації)
+      function finishStep() {
+        const st = STEPS[STEP.idx];
+        let guard = 0;
+        while (!st.done() && guard++ < 400000) physicsSubstep(0.00002);
+        STEP.running = false;
+        STEP.snaps[STEP.idx] = snapshot();
+      }
+      function startStep(i) {
+        STEP.idx = i; STEP.running = true; showStep();
+      }
+      function stepNext() {
+        if (STEP.running) finishStep();
+        if (STEP.idx < STEPS.length - 1) startStep(STEP.idx + 1);
+        else goScene(3);
+      }
+      function stepPrev() {
+        if (STEP.running) { STEP.running = false; }
+        if (STEP.idx === 0) { goScene(1); return; }
+        STEP.idx -= 1;
+        if (STEP.snaps[STEP.idx]) restore(STEP.snaps[STEP.idx]);
+        showStep();
+      }
+      function next() { if (state.scene === 2) stepNext(); else goScene(state.scene + 1); }
+      function prev() { if (state.scene === 2) stepPrev(); else goScene(state.scene - 1); }
+
+      function goScene(i) {
+        i = Math.max(0, Math.min(SCENES.length - 1, i));
+        if (i === state.scene) return;
+        state.scene = i;
+        const s = SCENES[i];
+        state.camera.tx = s.view.x; state.camera.ty = s.view.y; state.camera.tz = s.view.zoom;
+        for (const k of Object.keys(state.fxT)) state.fxT[k] = (s.fx && s.fx[k]) || 0;
+        state.viewMode = s.viewMode;
+        if (s.speed !== 'adaptive') state.targetScale = s.speed;
+        phasesEl.classList.toggle('hidden', i !== 2);
+        if (i === 2) { STEP.snaps = []; startStep(0); }
+        document.querySelectorAll('#controls .dot').forEach((d) => d.classList.toggle('active', +d.dataset.s === i));
+        capEl.classList.add('hidden');
+        clearTimeout(captionTimer);
+        captionTimer = setTimeout(() => {
+          capStep.textContent = `${i + 1} / ${SCENES.length}`;
+          capTitle.textContent = s.title;
+          capSub.textContent = i === 2 ? STEPS[STEP.idx].sub : s.sub;
+          if (state.labelsOn) capEl.classList.remove('hidden');
+        }, 380);
+      }
+
+      // =====================================================================
+      // МАЛЮВАННЯ
+      // =====================================================================
+      const canvas = document.getElementById('c');
+      const ctx = canvas.getContext('2d');
+      let W = 1280, H = 720, baseScale = 1, dpr = 1;
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = window.innerWidth; H = window.innerHeight;
+        canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+        baseScale = Math.min(W / 670, H / 590);
+      }
+      function scale() { return baseScale * state.camera.zoom; }
+      function w2s(x, y) {
+        const s = scale();
+        return { x: (x - state.camera.x) * s + W / 2, y: (y - state.camera.y) * s + H / 2 };
+      }
+
+      // Пластина з «перляжем» (кругове шліфування), малюється один раз у буфер
+      const plateCache = (function () {
+        const R = PLATE_R, px = 4.2, size = Math.round(2 * R * px);
+        const c = document.createElement('canvas');
+        c.width = c.height = size;
+        const g = c.getContext('2d');
+        g.scale(px, px); g.translate(R, R);
+        g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip();
+        const base = g.createRadialGradient(-60, -80, 10, 0, 0, R);
+        base.addColorStop(0, '#2a3242'); base.addColorStop(0.6, '#1b212d'); base.addColorStop(1, '#121620');
+        g.fillStyle = base; g.fillRect(-R, -R, 2 * R, 2 * R);
+        const step = 13;
+        let row = 0;
+        for (let y = -R; y <= R + step; y += step * 0.86, row++) {
+          for (let x = -R + (row % 2) * step / 2; x <= R + step; x += step) {
+            const rg = g.createRadialGradient(x - 2, y - 2, 0.5, x, y, 9.5);
+            rg.addColorStop(0, 'rgba(255,255,255,0.075)');
+            rg.addColorStop(0.55, 'rgba(255,255,255,0.02)');
+            rg.addColorStop(1, 'rgba(0,0,0,0.06)');
+            g.fillStyle = rg;
+            g.beginPath(); g.arc(x, y, 9.5, 0, TAU); g.fill();
+          }
+        }
+        return c;
+      })();
+
+      function drawBackground() {
+        const g = ctx.createRadialGradient(W * 0.55, H * 0.45, 0, W * 0.55, H * 0.45, Math.max(W, H) * 0.8);
+        g.addColorStop(0, '#111827'); g.addColorStop(0.55, '#0a0e17'); g.addColorStop(1, '#040509');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      }
+
+      function drawCaseAndPlate() {
+        const R = PLATE_R;
+        ctx.save();
+        // корпус (сталь)
+        ctx.beginPath(); ctx.arc(0, 0, R + 18, 0, TAU);
+        const cg = ctx.createLinearGradient(-R, -R, R, R);
+        cg.addColorStop(0, '#5b6473'); cg.addColorStop(0.35, '#2b313c'); cg.addColorStop(0.65, '#454d5b'); cg.addColorStop(1, '#1a1e26');
+        ctx.fillStyle = cg; ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 40; ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, R + 4, 0, TAU); ctx.fillStyle = '#0d1016'; ctx.fill();
+        ctx.drawImage(plateCache, -R, -R, 2 * R, 2 * R);
+        ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.stroke();
+        ctx.restore();
+      }
+
+      // Міст колісної системи з «женевськими хвилями»
+      function bridgePath() {
+        ctx.beginPath();
+        ctx.moveTo(52, -24);
+        ctx.quadraticCurveTo(0, -76, -50, -64);
+        ctx.quadraticCurveTo(-104, -28, -96, 14);
+        ctx.quadraticCurveTo(-66, 22, -58, 2);
+        ctx.quadraticCurveTo(-24, -28, 20, 6);
+        ctx.closePath();
+      }
+      function drawBridges() {
+        ctx.save();
+        bridgePath();
+        ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 4;
+        const bg = ctx.createLinearGradient(-90, -70, 40, 20);
+        bg.addColorStop(0, 'rgba(120,132,150,0.42)'); bg.addColorStop(1, 'rgba(70,80,96,0.42)');
+        ctx.fillStyle = bg; ctx.fill();
+        ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+        ctx.clip();
+        ctx.rotate(-0.5);
+        for (let k = -160; k < 160; k += 16) {
+          const sg = ctx.createLinearGradient(0, k, 0, k + 16);
+          sg.addColorStop(0, 'rgba(255,255,255,0.0)'); sg.addColorStop(0.5, 'rgba(255,255,255,0.07)'); sg.addColorStop(1, 'rgba(255,255,255,0.0)');
+          ctx.fillStyle = sg; ctx.fillRect(-200, k, 400, 16);
+        }
+        ctx.restore();
+        ctx.save();
+        bridgePath();
+        ctx.lineWidth = 1.1; ctx.strokeStyle = 'rgba(230,236,245,0.28)'; ctx.stroke();
+        for (const s of [{ x: 44, y: -16 }, { x: -42, y: -57 }, { x: -88, y: 4 }]) {
+          const sg = ctx.createRadialGradient(s.x - 1.2, s.y - 1.2, 0.3, s.x, s.y, 4.4);
+          sg.addColorStop(0, '#7cc4ff'); sg.addColorStop(0.6, '#1d5fbf'); sg.addColorStop(1, '#0b2c66');
+          ctx.beginPath(); ctx.arc(s.x, s.y, 4.4, 0, TAU); ctx.fillStyle = sg; ctx.fill();
+          ctx.beginPath(); ctx.moveTo(s.x - 3, s.y - 1.4); ctx.lineTo(s.x + 3, s.y + 1.4);
+          ctx.strokeStyle = 'rgba(3,10,25,0.9)'; ctx.lineWidth = 1.1; ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function withShadow(fn, blur = 14, off = 3) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = blur; ctx.shadowOffsetX = off * 0.6; ctx.shadowOffsetY = off;
+        fn();
+        ctx.restore();
+      }
+
+      // Зона, в якій імпульсний камінь зчеплений із вилкою (±26° від середнього положення)
+      function drawLiftArc() {
+        const a = state.fx.lift;
+        if (a < 0.01) return;
+        const base = LINE_PSI + Math.PI;
+        const inSlot = pinInSlot(state.balanceAngle);
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.beginPath();
+        ctx.arc(BAL.x, BAL.y, PIN_R + 4.5, base - LIFT_HALF, base + LIFT_HALF);
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = inSlot ? 'rgba(255,107,129,0.95)' : 'rgba(255,107,129,0.32)';
+        if (inSlot && state.timeScale < 0.15) { ctx.shadowColor = '#ff6b81'; ctx.shadowBlur = 14; }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function renderWorld() {
+        const ang = getGearAngles();
+        const s = scale();
+        ctx.save();
+        ctx.translate(W / 2, H / 2);
+        ctx.scale(s, s);
+        ctx.translate(-state.camera.x, -state.camera.y);
+
+        drawCaseAndPlate();
+        drawWindingMechanism(ctx);
+        withShadow(() => drawMainspringBarrel(ctx, ang.barrel, state.arborAngle, 0.8, false), 18, 4);
+
+        const C = TRAIN.center, T = TRAIN.third, Q = TRAIN.fourth, fg = fourthGeom(state.freq);
+        withShadow(() => drawSpokedGear(ctx, { x: C.x, y: C.y, radius: C.r, teeth: C.teeth, angle: ang.center, rimWidth: 6.5, spokes: 5, hubRadius: 18, toothHeight: 2.0 * (2 * C.r / C.teeth) }));
+        drawPinion(ctx, C.x, C.y, C.pinionR, C.pinion, ang.center); drawJewel(ctx, C.x, C.y);
+        withShadow(() => drawSpokedGear(ctx, { x: T.x, y: T.y, radius: T.r, teeth: T.teeth, angle: ang.third, rimWidth: 6, spokes: 5, hubRadius: 13, toothHeight: 2.0 * (2 * T.r / T.teeth) }));
+        drawPinion(ctx, T.x, T.y, T.pinionR, T.pinion, ang.third); drawJewel(ctx, T.x, T.y);
+        withShadow(() => drawSpokedGear(ctx, { x: Q.x, y: Q.y, radius: fg.r, teeth: fg.z, angle: ang.fourth, rimWidth: 5.5, spokes: 5, hubRadius: 11, toothHeight: 2.0 * (2 * fg.r / fg.z) }));
+        drawPinion(ctx, Q.x, Q.y, Q.pinionR, Q.pinion, ang.fourth); drawJewel(ctx, Q.x, Q.y);
+
+        drawBridges();
+
+        // «Прожектор»: у сценах 2–3 решта механізму притемнюється, спуск і балансир лишаються яскравими
+        if (state.fx.focus > 0.01) {
+          ctx.save();
+          ctx.fillStyle = `rgba(5,7,12,${0.62 * state.fx.focus})`;
+          ctx.fillRect(-PLATE_R - 40, -PLATE_R - 40, 2 * PLATE_R + 80, 2 * PLATE_R + 80);
+          ctx.restore();
+        }
+
+        drawPinion(ctx, ESC_E.x, ESC_E.y, fg.escPinionR, TRAIN.escPinion, ang.escape);
+        withShadow(() => drawEscapeWheel(ctx, ang.escape, false), 10, 2.5);
+
+        withShadow(() => drawBalanceWheel(ctx, state.balanceAngle, false), 20, 5);
+        drawHairspring(ctx, state.balanceAngle);
+        withShadow(() => drawPalletFork(ctx, state.forkAngle, false), 8, 2);
+        drawRollers(ctx, state.balanceAngle, false);
+        drawLiftArc();
+        if (state.scene === 2) drawContact();
+        ctx.restore();
+      }
+
+      // Точка дотику зубця до палети
+      function drawContact() {
+        const e = state.esc;
+        if (e.mode !== 'engaged') return;
+        const p = ESC.pallets[e.pal], th = TH[e.pal], a = state.forkAngle, sgn = th.sg * a;
+        let pt = null;
+        if (sgn <= th.sg * th.a1) {
+          const c = sgn <= th.sg * th.aU ? lockAngle(p, a) : imp1Angle(p, a);
+          if (c !== null) pt = [ESC.Rl * Math.cos(c), ESC.Rl * Math.sin(c)];
+        } else pt = palX(p, a);
+        if (!pt) return;
+        const w = wheelToWorld(pt);
+        ctx.save();
+        ctx.beginPath(); ctx.arc(w.x, w.y, 0.85, 0, TAU);
+        ctx.fillStyle = '#ffe066'; ctx.shadowColor = '#ffe066'; ctx.shadowBlur = 10; ctx.fill();
+        ctx.restore();
+      }
+
+      // Потік енергії: пружина → колеса → спуск → вилка → балансир
+      function drawFlow(t) {
+        const a = state.fx.flow;
+        if (a < 0.01) return;
+        const pts = [TRAIN.barrel, TRAIN.center, TRAIN.third, TRAIN.fourth, ESC_E, FORK, BAL].map((p) => w2s(p.x, p.y));
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+        ctx.strokeStyle = 'rgba(242,194,107,0.16)'; ctx.lineWidth = 10; ctx.stroke();
+        ctx.setLineDash([3, 16]);
+        ctx.lineDashOffset = -t * 70;
+        ctx.strokeStyle = 'rgba(255,226,160,0.95)'; ctx.lineWidth = 3.5;
+        ctx.shadowColor = '#f2c26b'; ctx.shadowBlur = 12;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        for (const p of pts) { ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, TAU); ctx.fillStyle = '#ffe2a0'; ctx.fill(); }
+        ctx.restore();
+      }
+
+      // Підписи вузлів (мінімум тексту)
+      function label(wx, wy, text, color, dx, dy) {
+        const p = w2s(wx, wy);
+        const tx = p.x + dx, ty = p.y + dy;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(tx, ty);
+        ctx.strokeStyle = 'rgba(220,228,240,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, TAU); ctx.fillStyle = color; ctx.fill();
+        ctx.font = '600 15px "Inter", "Segoe UI", system-ui, sans-serif';
+        const w = ctx.measureText(text).width;
+        const bx = dx < 0 ? tx - w - 18 : tx;
+        ctx.fillStyle = 'rgba(8,11,18,0.78)';
+        roundRect(bx, ty - 15, w + 18, 28, 8); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.stroke();
+        ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(text, bx + 9, ty);
+      }
+      function roundRect(x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+      }
+      function drawLabels() {
+        const a = state.fx.labels * (state.labelsOn ? 1 : 0);
+        if (a < 0.02) return;
+        ctx.save();
+        ctx.globalAlpha = a;
+        const sc = state.scene;
+        if (sc === 0) {
+          label(TRAIN.barrel.x + 40, TRAIN.barrel.y - 60, 'Пружина в барабані', '#f2c26b', 70, -60);
+          label(TRAIN.third.x - 30, TRAIN.third.y - 30, 'Колісна система', '#f2c26b', -60, -70);
+          label(ESC_E.x - 20, ESC_E.y + 24, 'Анкерний спуск', '#ff8fa0', -70, 60);
+          label(BAL.x + 40, BAL.y + 45, 'Балансир', '#7dd3fc', 70, 50);
+        } else if (sc === 1) {
+          const pinA = LINE_PSI + Math.PI + state.balanceAngle;
+          label(BAL.x + 58 * Math.cos(-0.35), BAL.y + 58 * Math.sin(-0.35), 'Балансир', '#7dd3fc', 80, -60);
+          label(BAL.x + 30 * Math.cos(1.25), BAL.y + 30 * Math.sin(1.25), 'Спіраль-волосок', '#7dd3fc', 90, 70);
+          const fk = forkToWorld([30, 0], state.forkAngle);
+          label(fk.x, fk.y, 'Анкерна вилка', '#e2e8f0', 40, -110);
+          label(ESC_E.x - 26, ESC_E.y + 12, 'Анкерне колесо', '#f2c26b', -70, 80);
+          label(BAL.x + PIN_R * Math.cos(pinA), BAL.y + PIN_R * Math.sin(pinA), 'Імпульсний камінь', '#ff8fa0', 60, 80);
+        } else if (sc === 2) {
+          const eP = ESC.pallets.E, xP = ESC.pallets.X;
+          const en = forkToWorld([eP.L[0] + 8 * eP.v[0], eP.L[1] + 8 * eP.v[1]], state.forkAngle);
+          const ex = forkToWorld([xP.L[0] + 8 * xP.v[0], xP.L[1] + 8 * xP.v[1]], state.forkAngle);
+          label(en.x, en.y, 'Вхідна палета', '#ff8fa0', 80, -60);
+          label(ex.x, ex.y, 'Вихідна палета', '#ff8fa0', 80, 60);
+          label(ESC_E.x - 20, ESC_E.y + 20, 'Анкерне колесо', '#f2c26b', -60, 90);
+        }
+        ctx.restore();
+      }
+
+      // Циферблат: показує, що секундна стрілка рухається кроками по 1/8 с
+      function drawDial() {
+        const k = state.fx.dial;
+        const R = 44 + k * 46;
+        const cx = W - R - 28, cy = R + 28;
+        const ws = watchSeconds();
+        ctx.save();
+        ctx.translate(cx, cy);
+        const fg = ctx.createRadialGradient(-R * 0.3, -R * 0.3, 2, 0, 0, R);
+        fg.addColorStop(0, '#f6f3ec'); fg.addColorStop(1, '#d9d3c4');
+        ctx.beginPath(); ctx.arc(0, 0, R + 5, 0, TAU); ctx.fillStyle = '#2b313c'; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 20; ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.fillStyle = fg; ctx.fill();
+        for (let i = 0; i < 60; i++) {
+          const a = (i * TAU) / 60 - Math.PI / 2, hr = i % 5 === 0;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * (R - (hr ? R * 0.16 : R * 0.07)), Math.sin(a) * (R - (hr ? R * 0.16 : R * 0.07)));
+          ctx.lineTo(Math.cos(a) * (R - R * 0.03), Math.sin(a) * (R - R * 0.03));
+          ctx.strokeStyle = hr ? '#1f2633' : 'rgba(31,38,51,0.55)'; ctx.lineWidth = hr ? Math.max(1.5, R * 0.03) : 1; ctx.stroke();
+        }
+        const tw = ((ws % 43200) + 43200) % 43200;
+        const hands = [
+          [(tw / 43200) * TAU, R * 0.5, '#1f2633', R * 0.06, 0],
+          [((tw % 3600) / 3600) * TAU, R * 0.76, '#1f2633', R * 0.04, 0],
+          [((tw % 60) / 60) * TAU, R * 0.86, '#d3364b', Math.max(1, R * 0.018), R * 0.2]
+        ];
+        for (const [a, len, col, wd, back] of hands) {
+          ctx.save(); ctx.rotate(a - Math.PI / 2);
+          ctx.beginPath(); ctx.moveTo(-back, 0); ctx.lineTo(len, 0);
+          ctx.strokeStyle = col; ctx.lineWidth = wd; ctx.lineCap = 'round'; ctx.stroke();
+          ctx.restore();
+        }
+        ctx.beginPath(); ctx.arc(0, 0, R * 0.05, 0, TAU); ctx.fillStyle = '#d3364b'; ctx.fill();
+        ctx.restore();
+
+        // Множник сповільнення під циферблатом
+        const stopped = state.scene === 2 && !STEP.running;
+        if (state.timeScale < 0.9 || stopped) {
+          ctx.save();
+          ctx.font = '600 14px "Inter", "Segoe UI", system-ui, sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+          const f = 1 / state.timeScale; const txt = stopped ? 'механізм зупинено' : `сповільнено в ${f >= 20 ? Math.round(f / 10) * 10 : Math.round(f)}×`;
+          const tw2 = ctx.measureText(txt).width;
+          ctx.fillStyle = 'rgba(8,11,18,0.8)';
+          roundRect(cx - tw2 / 2 - 12, cy + R + 10, tw2 + 24, 26, 13); ctx.fill();
+          ctx.fillStyle = '#f2c26b';
+          ctx.fillText(txt, cx, cy + R + 16);
+          ctx.restore();
+        }
+      }
+
+      // Графік коливань балансира (сцена 4): нерухома крива за 1 секунду + повільний курсор.
+      // Нічого не прокручується і не блимає — безпечно для глядачів зі світлочутливістю.
+      function drawGraph() {
+        const a = state.fx.graph;
+        if (a < 0.01) return;
+        const gx = W * 0.06, gw = W * 0.88, gh = Math.min(170, H * 0.2), gy = H - gh - 86;
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.fillStyle = 'rgba(8,11,18,0.8)';
+        roundRect(gx, gy, gw, gh, 16); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.stroke();
+        const pad = 18, x0 = gx + pad, x1 = gx + gw - pad, mid = gy + gh / 2, amp = gh * 0.36;
+        const A = state.currentAmplitudeDeg * DEG, maxPhi = 260 * DEG, w = TAU * state.freq;
+        // фаза на початку поточної секунди: крива за 1 с однакова щосекунди (ціле число періодів)
+        const sec = Math.floor(state.simTime);
+        const phase0 = state.phase - w * (state.simTime - sec);
+        const X = (t) => x0 + t * (x1 - x0);
+        const Y = (phi) => mid - (phi / maxPhi) * amp;
+        // зона зчеплення каменя з вилкою — тут балансир отримує імпульс
+        ctx.fillStyle = 'rgba(255,107,129,0.08)';
+        ctx.fillRect(x0, Y(LIFT_HALF), x1 - x0, Y(-LIFT_HALF) - Y(LIFT_HALF));
+        ctx.beginPath(); ctx.moveTo(x0, mid); ctx.lineTo(x1, mid);
+        ctx.strokeStyle = 'rgba(255,255,255,0.1)'; ctx.setLineDash([4, 6]); ctx.stroke(); ctx.setLineDash([]);
+        // крива φ(t) з виділеними ділянками імпульсу
+        const N = 600;
+        ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+        for (const pass of [0, 1]) {
+          ctx.beginPath();
+          let pen = false;
+          for (let i = 0; i <= N; i++) {
+            const t = i / N, phi = A * Math.sin(phase0 + w * t);
+            const inLift = Math.abs(phi) < LIFT_HALF;
+            if (pass === 1 && !inLift) { pen = false; continue; }
+            const x = X(t), y = Y(phi);
+            if (!pen) { ctx.moveTo(x, y); pen = true; } else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = pass === 0 ? '#5cc8ff' : '#ff8fa0';
+          ctx.lineWidth = pass === 0 ? 2.5 : 4;
+          ctx.stroke();
+        }
+        // курсор поточного моменту (рухається повільно, бо сцена сповільнена)
+        const tc = state.simTime - sec;
+        const cx = X(tc), cy = Y(state.balanceAngle);
+        ctx.beginPath(); ctx.moveTo(cx, gy + 10); ctx.lineTo(cx, gy + gh - 10);
+        ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, 5, 0, TAU); ctx.fillStyle = '#e8edf5'; ctx.fill();
+        // підписи
+        ctx.font = '600 13px "Inter", "Segoe UI", system-ui, sans-serif';
+        ctx.textBaseline = 'bottom'; ctx.textAlign = 'left';
+        ctx.fillStyle = '#8b97ab';
+        ctx.fillText('Кут балансира протягом 1 секунди', x0, gy - 8);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#ff8fa0';
+        ctx.fillText('— ділянки, де спуск дає імпульс', x1, gy - 8);
+        ctx.restore();
+      }
+
+      // =====================================================================
+      // ЦИКЛ
+      // =====================================================================
+      const SUBSTEP_P = 0.0004;
+      let last = performance.now(), clock = 0;
+      function frame(now) {
+        const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)) || 1 / 60;
+        last = now; clock += dt;
+
+        // Плавна камера та ефекти
+        const k = 1 - Math.exp(-3.2 * dt);
+        const C = state.camera;
+        C.x += (C.tx - C.x) * k; C.y += (C.ty - C.y) * k;
+        C.zoom = Math.exp(Math.log(C.zoom) + (Math.log(C.tz) - Math.log(C.zoom)) * k);
+        for (const f of Object.keys(state.fx)) state.fx[f] += (state.fxT[f] - state.fx[f]) * (1 - Math.exp(-4 * dt));
+
+        if (state.scene === 2) {
+          // Сцена 3: механізм рухається лише під час програвання кроку, потім зупиняється
+          if (STEP.running && !state.isPaused) {
+            const st = STEPS[STEP.idx];
+            const ts = st.scale || freeArcScale(dt);
+            state.timeScale = ts;
+            const simDt = dt * ts;
+            const n = Math.max(1, Math.ceil(simDt / 0.00002));
+            const h = simDt / n;
+            for (let i = 0; i < n; i++) {
+              physicsSubstep(h);
+              if (st.done()) { STEP.running = false; STEP.snaps[STEP.idx] = snapshot(); showStep(); break; }
+            }
+          }
+        } else {
+          state.timeScale = Math.exp(Math.log(state.timeScale) + (Math.log(state.targetScale) - Math.log(state.timeScale)) * (1 - Math.exp(-2.5 * dt)));
+          if (!state.isPaused) {
+            const simDt = dt * state.timeScale;
+            const n = Math.max(1, Math.ceil(simDt / SUBSTEP_P));
+            for (let i = 0; i < n; i++) physicsSubstep(simDt / n);
+          }
+        }
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        drawBackground();
+        renderWorld();
+        drawFlow(clock);
+        drawLabels();
+        drawGraph();
+        drawDial();
+        requestAnimationFrame(frame);
+      }
+
+      // =====================================================================
+      // КЕРУВАННЯ
+      // =====================================================================
+      const controls = document.getElementById('controls');
+      const hint = document.getElementById('hint');
+      let idleTimer = null;
+      function wake() {
+        controls.classList.remove('idle');
+        document.body.style.cursor = '';
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => { controls.classList.add('idle'); document.body.style.cursor = 'none'; }, 2600);
+      }
+      window.addEventListener('mousemove', wake);
+      window.addEventListener('touchstart', wake, { passive: true });
+
+      function setPaused(p) {
+        state.isPaused = p;
+        document.getElementById('pauseBtn').innerHTML = p
+          ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l12-7z"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+      }
+      function toggleSound() {
+        state.audioEnabled = !state.audioEnabled;
+        if (state.audioEnabled) initAudioOnUserGesture();
+        document.getElementById('soundBtn').classList.toggle('on', state.audioEnabled);
+        document.getElementById('sndWave').setAttribute('opacity', state.audioEnabled ? '1' : '.25');
+      }
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+        else document.exitFullscreen && document.exitFullscreen();
+      }
+      function toggleText() {
+        state.labelsOn = !state.labelsOn;
+        capEl.classList.toggle('hidden', !state.labelsOn);
+      }
+
+      document.getElementById('prevBtn').onclick = prev;
+      document.getElementById('nextBtn').onclick = next;
+      document.querySelectorAll('#controls .dot').forEach((d) => (d.onclick = () => goScene(+d.dataset.s)));
+      document.getElementById('pauseBtn').onclick = () => setPaused(!state.isPaused);
+      document.getElementById('soundBtn').onclick = toggleSound;
+      document.getElementById('fsBtn').onclick = toggleFullscreen;
+
+      window.addEventListener('keydown', (e) => {
+        const k = e.key;
+        if (k === 'ArrowRight' || k === 'PageDown' || k === 'ArrowDown') { e.preventDefault(); next(); }
+        else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'ArrowUp') { e.preventDefault(); prev(); }
+        else if (k === ' ' || k === 'k' || k === 'л') { e.preventDefault(); setPaused(!state.isPaused); }
+        else if (k >= '1' && k <= '4') goScene(+k - 1);
+        else if (k === 'f' || k === 'F' || k === 'а' || k === 'А') toggleFullscreen();
+        else if (k === 'm' || k === 'M' || k === 'ь' || k === 'Ь') toggleSound();
+        else if (k === 'h' || k === 'H' || k === 'р' || k === 'Р') toggleText();
+      });
+
+      window.addEventListener('resize', resize);
+      window.__p = { state, goScene, physicsSubstep, STEP, next, prev };
+
+      resize();
+      initEscapement();
+      for (let i = 0; i < 2600; i++) physicsSubstep(0.0004);   // наповнюємо графік
+      goScene(0);
+      const s0 = SCENES[0];
+      state.camera.x = s0.view.x; state.camera.y = s0.view.y; state.camera.zoom = s0.view.zoom;
+      wake();
+      setTimeout(() => hint.classList.add('hidden'), 7000);
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
