@@ -52,6 +52,16 @@
     .ph[data-k="imp"].on    { background: #ff6b81; box-shadow: 0 0 22px rgba(255,107,129,.5); }
     .ph[data-k="drop"].on   { background: #ffe066; box-shadow: 0 0 22px rgba(255,224,102,.5); }
     .ph[data-k="lock"].on   { background: #5cc8ff; box-shadow: 0 0 22px rgba(92,200,255,.45); }
+    #windSteps {
+      position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%);
+      display: flex; gap: 6px; padding: 6px; border-radius: 16px;
+      background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(10px);
+      transition: opacity .5s ease; pointer-events: none;
+    }
+    #windSteps.hidden { opacity: 0; }
+    .ws { font-size: clamp(13px, 1.1vw, 16px); font-weight: 600; padding: 9px 16px; border-radius: 11px; color: #5f6b80; transition: background .2s, color .2s; }
+    .ws .n { opacity: .55; margin-right: 6px; font-weight: 500; }
+    .ws.on { color: #0b0f17; background: #f2c26b; box-shadow: 0 0 22px rgba(242,194,107,.45); }
     #freeNote { position: absolute; left: 0; right: 0; top: -28px; text-align: center; font-size: 13px; color: var(--muted); white-space: pre; }
 
     /* Нижня панель керування: з'являється при русі миші */
@@ -98,6 +108,12 @@
     <div class="ph" data-k="imp"><span class="n">2</span>Імпульс</div>
     <div class="ph" data-k="drop"><span class="n">3</span>Падіння</div>
     <div class="ph" data-k="lock"><span class="n">4</span>Замикання</div>
+  </div>
+
+  <div id="windSteps" class="hidden">
+    <div class="ws" data-k="0"><span class="n">1</span>Пружина</div>
+    <div class="ws" data-k="1"><span class="n">2</span>Завод</div>
+    <div class="ws" data-k="2"><span class="n">3</span>Собачка</div>
   </div>
 
   <div id="controls">
@@ -767,8 +783,8 @@
       const SC = { overview: 0, wind: 1, jewels: 2, esc: 3, hands: 4, rhythm: 5 };
       const SCENES = [
         {
-          title: 'Як працює механічний годинник',
-          sub: 'Енергія з пружини проходить через колеса до спуску й балансира, а вони відпускають її рівними порціями.',
+          title: 'Як працює механічний годинник?',
+          sub: 'Простежимо шлях енергії: звідки вона береться, куди тече і як перетворюється на рух стрілок.',
           view: { x: -118, y: 8, zoom: 1.0 },
           speed: 1, fx: { flow: 1, labels: 1 }, viewMode: 'full'
         },
@@ -786,9 +802,9 @@
         },
         {
           title: 'Спуск і балансир',
-          sub: '',
+          sub: 'Балансир коливається 4 рази на секунду і щоразу відпускає колесо рівно на пів зубця. Тут усе сповільнено в десятки й сотні разів.',
           view: { x: -78, y: 92, zoom: 2.35 },
-          speed: 'steps', fx: { labels: 1, focus: 1 }, viewMode: 'pallets'
+          speed: 'adaptive', fx: { labels: 1, focus: 1, lift: 1 }, viewMode: 'pallets'
         },
         {
           title: 'Три стрілки — одна вісь',
@@ -810,6 +826,7 @@
       const capSub = document.getElementById('capSub');
       const phasesEl = document.getElementById('phases');
       const stepNote = document.getElementById('freeNote');
+      const windStepsEl = document.getElementById('windSteps');
       let captionTimer = null;
 
       // ---------------------------------------------------------------------
@@ -882,8 +899,27 @@
         if (STEP.snaps[STEP.idx]) restore(STEP.snaps[STEP.idx]);
         showStep();
       }
-      function next() { if (state.scene === SC.esc) stepNext(); else goScene(state.scene + 1); }
-      function prev() { if (state.scene === SC.esc) stepPrev(); else goScene(state.scene - 1); }
+      // Покрокова сцена заводу: 0 — пружина розслаблена, 1 — завод, 2 — собачка
+      const WIND_SUBS = [
+        'Енергія зберігається в спіральній пружині всередині барабана. Зараз вона майже розкручена.',
+        'Обертаємо головку: через коронне колесо крутиться храпове колесо на валу барабана, і пружина туго закручується.',
+        'Собачка пропускає зубці храпового колеса лише в один бік і не дає пружині розкрутитися назад.'
+      ];
+      let windStep = 0;
+      function setWindStep(k) {
+        windStep = k;
+        if (k === 0) { state.reserve = 0.15; }
+        capSub.textContent = WIND_SUBS[k];
+        document.querySelectorAll('.ws').forEach((el) => el.classList.toggle('on', +el.dataset.k === k));
+      }
+      function next() {
+        if (state.scene === SC.wind && windStep < 2) setWindStep(windStep + 1);
+        else goScene(state.scene + 1);
+      }
+      function prev() {
+        if (state.scene === SC.wind && windStep > 0) setWindStep(windStep - 1);
+        else goScene(state.scene - 1);
+      }
 
       function goScene(i) {
         i = Math.max(0, Math.min(SCENES.length - 1, i));
@@ -895,8 +931,8 @@
         state.viewMode = s.viewMode;
         if (typeof s.speed === 'number') state.targetScale = s.speed;
         phasesEl.classList.toggle('hidden', i !== SC.esc);
-        if (i === SC.esc) { STEP.snaps = []; startStep(0); }
-        if (i === SC.wind && state.reserve > 0.97) state.reserve = 0.3;
+        windStepsEl.classList.toggle('hidden', i !== SC.wind);
+        if (i === SC.wind) setWindStep(0);
         if (i === SC.hands) state.handsT = 0;
         document.querySelectorAll('#controls .dot').forEach((d) => d.classList.toggle('active', +d.dataset.s === i));
         capEl.classList.add('hidden');
@@ -904,7 +940,7 @@
         captionTimer = setTimeout(() => {
           capStep.textContent = `${i + 1} / ${SCENES.length}`;
           capTitle.textContent = s.title;
-          capSub.textContent = i === SC.esc ? STEPS[STEP.idx].sub : s.sub;
+          capSub.textContent = i === SC.wind ? WIND_SUBS[windStep] : s.sub;
           if (state.labelsOn) capEl.classList.remove('hidden');
         }, 380);
       }
@@ -1207,7 +1243,7 @@
         ctx.restore();
 
         // Множник сповільнення під циферблатом
-        const stopped = state.scene === SC.esc && !STEP.running;
+        const stopped = false;
         if (state.timeScale < 0.9 || stopped) {
           ctx.save();
           ctx.font = '600 14px "Inter", "Segoe UI", system-ui, sans-serif';
@@ -1303,12 +1339,12 @@
       function updateWinding(dt) {
         if (state.scene !== SC.wind || state.isPaused) { lastPawlF = pawlPhase(); return; }
         windClock += dt;
-        const cyc = windClock % 2.4;                      // 1.6 с обертаємо головку, 0.8 с пауза
-        if (state.reserve < 0.985 && cyc < 1.6) {
-          const ease = Math.sin(Math.PI * cyc / 1.6);
-          const dA = 1.9 * ease * dt;                     // рад/с на валу барабана
-          state.arborAngle += dA;
-          state.reserve = Math.min(1, state.reserve + dA / (BARREL_TURNS_FULL * TAU) * 6);
+        if (windStep === 1 && state.reserve < 0.995) {
+          // Пальці крутять головку ривками: швидкість пульсує, але завжди в один бік
+          const pulse = 0.55 + 0.45 * Math.sin(windClock * 3.2) ** 2;
+          const dR = (0.85 / 4.6) * pulse * dt;           // від розкрученої до повної ≈ 6 с
+          state.reserve = Math.min(1, state.reserve + dR);
+          state.arborAngle += dR * BARREL_TURNS_FULL * TAU / 6;
         }
         const f = pawlPhase();
         if (lastPawlF !== null && f - lastPawlF > 0.5) playTickSound(true, 0.35);   // собачка впала за зубець
@@ -1418,6 +1454,18 @@
         ctx.strokeStyle = 'rgba(203,213,225,0.9)'; ctx.lineWidth = 1.1; ctx.stroke();
         ctx.restore();
 
+        // Крок 3: підсвічуємо собачку (повільне «дихання», без блимання)
+        if (state.scene === SC.wind && windStep === 2) {
+          const pv2 = pawlPivot();
+          const tip2 = { x: RATCHET.x + RATCHET.tipR * Math.cos(PAWL_TIP_A), y: RATCHET.y + RATCHET.tipR * Math.sin(PAWL_TIP_A) };
+          const mx = (pv2.x + tip2.x) / 2, my = (pv2.y + tip2.y) / 2;
+          const br = 0.55 + 0.35 * Math.sin(clock * 2.0);
+          const gg = ctx.createRadialGradient(mx, my, 2, mx, my, 26);
+          gg.addColorStop(0, `rgba(242,194,107,${0.45 * br})`); gg.addColorStop(1, 'rgba(242,194,107,0)');
+          ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(mx, my, 26, 0, TAU); ctx.fill();
+          ctx.beginPath(); ctx.arc(mx, my, 17, 0, TAU);
+          ctx.strokeStyle = `rgba(242,194,107,${0.8 * br})`; ctx.lineWidth = 1.2; ctx.stroke();
+        }
         // Індикатор заводу (лише у сцені заводу) — тонка дуга навколо барабана
         if (wA > 0.02) {
           ctx.save();
@@ -1721,18 +1769,34 @@
         for (const f of Object.keys(state.fx)) state.fx[f] += (state.fxT[f] - state.fx[f]) * (1 - Math.exp(-4 * dt));
 
         if (state.scene === SC.esc) {
-          // Сцена спуску: механізм рухається лише під час програвання кроку, потім зупиняється
-          if (STEP.running && !state.isPaused) {
-            const st = STEPS[STEP.idx];
-            const ts = st.scale || freeArcScale(dt);
-            state.timeScale = ts;
-            const simDt = dt * ts;
-            const n = Math.max(1, Math.ceil(simDt / 0.00002));
-            const h = simDt / n;
-            for (let i = 0; i < n; i++) {
+          // Сцена спуску: безперервна «сповільнена зйомка». Короткі фази сповільнюються сильніше,
+          // щоб кожна тривала на екрані близько пів секунди; вільна дуга — швидше.
+          // Масштаб часу перераховується на кожному мікрокроці, тож жодна фаза не «проскакує» за кадр
+          const scaleFor = (key) => {
+            let ts;
+            if (key === 'unlock') ts = 0.004;
+            else if (key === 'imp') ts = 0.012;
+            else if (key === 'drop') ts = 0.0008;
+            else if (key === 'lock') ts = 0.003;
+            else ts = freeArcScale(dt);
+            return Math.min(ts, (6 * DEG) / (Math.abs(state.balanceVel) * dt + 1e-9));
+          };
+          if (!state.isPaused) {
+            let left = dt, guard = 0;
+            while (left > 1e-6 && guard++ < 20000) {
+              const ts = scaleFor(computePhaseKey());
+              state.timeScale = ts;
+              const h = Math.min(0.00002, left * ts);
               physicsSubstep(h);
-              if (st.done()) { STEP.running = false; STEP.snaps[STEP.idx] = snapshot(); showStep(); break; }
+              left -= h / ts;
             }
+          }
+          const k2 = computePhaseKey();
+          if (k2 !== state.phaseKey) {
+            state.phaseKey = k2;
+            const shown = k2 === 'free' ? 'lock' : k2;   // на вільній дузі колесо залишається замкненим
+            document.querySelectorAll('.ph').forEach((el) => el.classList.toggle('on', el.dataset.k === shown));
+            stepNote.textContent = k2 === 'free' ? 'балансир коливається вільно, колесо стоїть' : '';
           }
         } else {
           state.timeScale = Math.exp(Math.log(state.timeScale) + (Math.log(state.targetScale) - Math.log(state.timeScale)) * (1 - Math.exp(-2.5 * dt)));
