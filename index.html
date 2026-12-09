@@ -113,7 +113,6 @@
   <div id="windSteps" class="hidden">
     <div class="ws" data-k="0"><span class="n">1</span>Пружина</div>
     <div class="ws" data-k="1"><span class="n">2</span>Завод</div>
-    <div class="ws" data-k="2"><span class="n">3</span>Собачка</div>
   </div>
 
   <div id="controls">
@@ -790,7 +789,7 @@
         },
         {
           title: 'Завод: енергія потрапляє в пружину',
-          sub: 'Головка обертає храпове колесо на валу барабана, і пружина закручується. Собачка пропускає зубці лише в один бік і не дає пружині розкрутитися назад.',
+          sub: 'Головка обертає храпове колесо на валу барабана, і пружина закручується.',
           view: { x: 120, y: -50, zoom: 1.85 },
           speed: 1, fx: { labels: 1, wind: 1 }, viewMode: 'full'
         },
@@ -899,11 +898,10 @@
         if (STEP.snaps[STEP.idx]) restore(STEP.snaps[STEP.idx]);
         showStep();
       }
-      // Покрокова сцена заводу: 0 — пружина розслаблена, 1 — завод, 2 — собачка
+      // Покрокова сцена заводу: 0 — пружина розслаблена, 1 — завод
       const WIND_SUBS = [
         'Енергія зберігається в спіральній пружині всередині барабана. Зараз вона майже розкручена.',
-        'Обертаємо головку: через коронне колесо крутиться храпове колесо на валу барабана, і пружина туго закручується.',
-        'Собачка пропускає зубці храпового колеса лише в один бік і не дає пружині розкрутитися назад.'
+        'Обертаємо головку: через коронне колесо крутиться храпове колесо на валу барабана, і пружина туго закручується.'
       ];
       let windStep = 0;
       function setWindStep(k) {
@@ -913,7 +911,7 @@
         document.querySelectorAll('.ws').forEach((el) => el.classList.toggle('on', +el.dataset.k === k));
       }
       function next() {
-        if (state.scene === SC.wind && windStep < 2) setWindStep(windStep + 1);
+        if (state.scene === SC.wind && windStep < WIND_SUBS.length - 1) setWindStep(windStep + 1);
         else goScene(state.scene + 1);
       }
       function prev() {
@@ -1252,8 +1250,6 @@
         } else if (sc === SC.wind) {
           label(CROWN2.x, CROWN2.y - 20, 'Заводна головка', '#e2e8f0', 20, -90);
           label(RATCHET.x + 30, RATCHET.y + 34, 'Храпове колесо', '#cbd5e1', 90, 80);
-          const pv = pawlPivot();
-          label(pv.x, pv.y, 'Собачка', '#f2c26b', -90, -60);
           label(TRAIN.barrel.x - 80, TRAIN.barrel.y + 20, 'Пружина', '#7dd3fc', -90, 120);
         } else if (sc === SC.esc) {
           const eP = ESC.pallets.E;
@@ -1510,18 +1506,6 @@
         ctx.strokeStyle = 'rgba(203,213,225,0.9)'; ctx.lineWidth = 1.1; ctx.stroke();
         ctx.restore();
 
-        // Крок 3: підсвічуємо собачку (повільне «дихання», без блимання)
-        if (state.scene === SC.wind && windStep === 2) {
-          const pv2 = pawlPivot();
-          const tip2 = { x: RATCHET.x + RATCHET.tipR * Math.cos(PAWL_TIP_A), y: RATCHET.y + RATCHET.tipR * Math.sin(PAWL_TIP_A) };
-          const mx = (pv2.x + tip2.x) / 2, my = (pv2.y + tip2.y) / 2;
-          const br = 0.55 + 0.35 * Math.sin(clock * 2.0);
-          const gg = ctx.createRadialGradient(mx, my, 2, mx, my, 26);
-          gg.addColorStop(0, `rgba(242,194,107,${0.45 * br})`); gg.addColorStop(1, 'rgba(242,194,107,0)');
-          ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(mx, my, 26, 0, TAU); ctx.fill();
-          ctx.beginPath(); ctx.arc(mx, my, 17, 0, TAU);
-          ctx.strokeStyle = `rgba(242,194,107,${0.8 * br})`; ctx.lineWidth = 1.2; ctx.stroke();
-        }
         // Індикатор заводу (лише у сцені заводу) — тонка дуга навколо барабана
         if (wA > 0.02) {
           ctx.save();
