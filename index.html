@@ -694,11 +694,9 @@
       // Площина кожного зрізу проєктується афінно, тож грані малюються звичайним
       // Canvas 2D у локальних координатах деталі: справжні градієнти, текстури, текст.
       const FIN = {
-        T_EXP0: 0.4, T_EXP1: 2.0,          // розбірка
-        T_L: [1.6, 4.3, 7.0],              // підписи груп (під текст підсумку)
-        T_COL0: 9.4, T_COL1: 10.8,         // збирання
-        T_FLIP0: 10.6, T_FLIP1: 12.8,      // переворот
-        T_HANDS: 12.4,                     // підпис «стрілки»
+        // Спокійний фінал: зібраний механізм тихо працює, потім годинник один раз
+        // плавно перевертається циферблатом догори і показує поточний час.
+        T_FLIP0: 2.2, T_FLIP1: 5.4,        // переворот
         // рознесення груп «віялом»: барабан — вправо, колеса — вгору, спуск і балансир — вліво
         OFFS: [[0, 0, 0], [190, -30, 120], [-10, -150, 260], [-250, 70, 150]],
         MECH_SLOW: 0.25                    // механізм у розібраному вигляді — сповільнено вчетверо
@@ -769,6 +767,7 @@
         const parts = [];
         const add = (o) => {
           const p = Object.assign({ k: 0, cx: 0, cy: 0, ang: () => 0, holes: [], fitOut: false }, o);
+          if (p.k > 0) p.moveSide = true;
           p.ext = Math.max(...p.prof.map(([x, y]) => Math.hypot(x, y)));
           p.sideRGB = hexRgb(p.side);
           p.sideDark = p.sideRGB.map((v) => v * 0.45);
@@ -789,27 +788,27 @@
         for (let i = 0; i <= 20; i++) { const y = -30 + (60 * i) / 20; crown.push([i % 2 ? 346 : 342, y]); }
         crown.push([306, 30], [306, 9], [296, 9]);
         add({ name: 'crown', band: true, cx: X, cy: Y, prof: crown, z0: -22, z1: 8, ...MAT.polish, cap: capMetal });
-        add({ name: 'plate', band: true, cx: X, cy: Y, prof: circleProfile(281, 120), z0: 0, z1: 10, ...MAT.dark, cap: capPlate });
+        add({ name: 'plate', moveSide: true, band: true, cx: X, cy: Y, prof: circleProfile(281, 120), z0: 0, z1: 10, ...MAT.dark, cap: capPlate });
         const jewelAt = [[C.x, C.y], [T.x, T.y], [Q.x, Q.y], [ESC_E.x, ESC_E.y], [FORK.x, FORK.y], [BAL.x, BAL.y]];
-        for (const [x, y] of jewelAt) add({ name: 'jewel', band: true, cx: x, cy: y, prof: circleProfile(6.5, 20), holes: [circleProfile(1.8, 10)], z0: 10, z1: 12.5, ...MAT.ruby, jewel: true, fitOut: true });
+        for (const [x, y] of jewelAt) add({ name: 'jewel', moveSide: true, band: true, cx: x, cy: y, prof: circleProfile(6.5, 20), holes: [circleProfile(1.8, 10)], z0: 10, z1: 12.5, ...MAT.ruby, jewel: true, fitOut: true });
 
         // циферблат і стрілки — під платиною (видно після перевороту)
-        add({ name: 'rehaut', cx: X, cy: Y, prof: circleProfile(282, 120), holes: [circleProfile(268, 120)], z0: -20, z1: -11, ...MAT.steel, cap: capMetal, decor: decorRehaut, decorSide: -1 });
-        add({ name: 'dial', band: true, cx: X, cy: Y, prof: circleProfile(270, 120), z0: -15, z1: -11, side: '#b9ad93', top: ['#fdfaf3', '#eee6d4', '#d9cdb3'], cap: capDial, decorSide: -1, decor: decorDial });
+        add({ name: 'rehaut', dialSide: true, cx: X, cy: Y, prof: circleProfile(282, 120), holes: [circleProfile(268, 120)], z0: -20, z1: -11, ...MAT.steel, cap: capMetal, decor: decorRehaut, decorSide: -1 });
+        add({ name: 'dial', dialSide: true, band: true, cx: X, cy: Y, prof: circleProfile(270, 120), z0: -15, z1: -11, side: '#b9ad93', top: ['#fdfaf3', '#eee6d4', '#d9cdb3'], cap: capDial, decorSide: -1, decor: decorDial });
         for (let i = 0; i < 12; i++) {
           const a = (i / 12) * TAU + Math.PI / 2;       // 12 год — модельна +y
           const w = i === 0 ? 6 : 5, r0 = i % 3 === 0 ? 196 : 210, r1 = 246;
-          const mk = (o2) => add({ name: 'index', cx: X, cy: Y, prof: roundRectProf(r0, -w + o2, r1, w + o2, 2.2), z0: -16.8, z1: -15, ...MAT.polish, ang: () => a, fitOut: true, cap: capIndex });
+          const mk = (o2) => add({ name: 'index', dialSide: true, cx: X, cy: Y, prof: roundRectProf(r0, -w + o2, r1, w + o2, 2.2), z0: -16.8, z1: -15, ...MAT.polish, ang: () => a, fitOut: true, cap: capIndex });
           if (i === 0) { mk(-8); mk(8); } else mk(0);
         }
         const handAng = (th) => () => Math.atan2(Math.cos(th()), Math.sin(th()));
         const thH = () => { const d = new Date(); return ((d.getHours() % 12) + d.getMinutes() / 60 + d.getSeconds() / 3600) / 12 * TAU; };
         const thM = () => { const d = new Date(); return (d.getMinutes() + d.getSeconds() / 60 + d.getMilliseconds() / 60000) / 60 * TAU; };
         const thS = () => { const d = new Date(); return (d.getSeconds() + Math.floor(d.getMilliseconds() / 125) / 8) / 60 * TAU; };
-        FIN_H.hour = add({ name: 'hourHand', cx: X, cy: Y, prof: scaleProf(HOUR_HAND, 7.6), z0: -19.5, z1: -17.5, ...MAT.hour, ang: handAng(thH), cap: 'hand', fitOut: true, lift: 3 });
-        FIN_H.min = add({ name: 'minHand', cx: X, cy: Y, prof: scaleProf(MIN_HAND, 7.0), z0: -22.5, z1: -20.5, ...MAT.min, ang: handAng(thM), cap: 'hand', fitOut: true, lift: 6 });
-        FIN_H.sec = add({ name: 'secHand', cx: X, cy: Y, prof: scaleProf(SEC_HAND, 6.1), z0: -25, z1: -24, ...MAT.sec, ang: handAng(thS), cap: 'hand', fitOut: true, lift: 9 });
-        add({ name: 'cap', band: true, cx: X, cy: Y, prof: circleProfile(8, 24), z0: -26.5, z1: -24.5, ...MAT.sec, fitOut: true });
+        FIN_H.hour = add({ name: 'hourHand', dialSide: true, cx: X, cy: Y, prof: scaleProf(HOUR_HAND, 7.6), z0: -19.5, z1: -17.5, ...MAT.hour, ang: handAng(thH), cap: 'hand', fitOut: true, lift: 3 });
+        FIN_H.min = add({ name: 'minHand', dialSide: true, cx: X, cy: Y, prof: scaleProf(MIN_HAND, 7.0), z0: -22.5, z1: -20.5, ...MAT.min, ang: handAng(thM), cap: 'hand', fitOut: true, lift: 6 });
+        FIN_H.sec = add({ name: 'secHand', dialSide: true, cx: X, cy: Y, prof: scaleProf(SEC_HAND, 6.1), z0: -25, z1: -24, ...MAT.sec, ang: handAng(thS), cap: 'hand', fitOut: true, lift: 9 });
+        add({ name: 'cap', dialSide: true, band: true, cx: X, cy: Y, prof: circleProfile(8, 24), z0: -26.5, z1: -24.5, ...MAT.sec, fitOut: true });
 
         // --- група 1: барабан із пружиною і храповик
         add({ name: 'barrel', k: 1, cx: B.x, cy: B.y, prof: gearProfile(B.teeth, B.r, 2.0 * B.r / B.teeth), z0: 12, z1: 30, ...MAT.brass, ang: () => FIN_A.barrel, decor: decorBarrel, decorSide: 1 });
@@ -916,16 +915,6 @@
           const a = (i / 60) * TAU; ctx.moveTo(Math.sin(a) * 252, -Math.cos(a) * 252); ctx.lineTo(Math.sin(a) * 264, -Math.cos(a) * 264);
         }
         ctx.strokeStyle = 'rgba(30,36,48,0.6)'; ctx.lineWidth = 1.4; ctx.stroke();
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#1f2633';
-        const ls = 'letterSpacing' in ctx;
-        ctx.font = '600 22px Inter, system-ui, sans-serif';
-        if (ls) ctx.letterSpacing = '6px';
-        ctx.fillText('МЕХАНІКА', 0, -112);
-        ctx.font = '500 13px Inter, system-ui, sans-serif';
-        if (ls) ctx.letterSpacing = '3px';
-        ctx.fillStyle = 'rgba(31,38,51,0.7)';
-        ctx.fillText('4 Гц · 25 КАМЕНІВ', 0, 120);
-        if (ls) ctx.letterSpacing = '0px';
       }
       function decorRehaut() {
         ctx.beginPath();
@@ -979,7 +968,7 @@
         }), 0, 0, W, H);
 
         // --- таймлайн
-        const e = ease((t - FIN.T_EXP0) / (FIN.T_EXP1 - FIN.T_EXP0)) * (1 - ease((t - FIN.T_COL0) / (FIN.T_COL1 - FIN.T_COL0)));
+        const e = 0;
         const fl = ease((t - FIN.T_FLIP0) / (FIN.T_FLIP1 - FIN.T_FLIP0));
         const phi = Math.PI * fl;
         const steps = updateFinMech(state.finMechT);
@@ -988,9 +977,9 @@
         // --- камера: кути з таймлайну, масштаб і центр — автокадрування
         const C = TRAIN.center;
         const mob = W < H;
-        const el = 0.52 + (1.0 - 0.52) * fl;
-        const yawBase = 0.30 * (1 - fl) + 0.04 * fl;
-        const yaw = yawBase + 0.06 * Math.sin(t * 0.25) * (1 - fl);
+        const el = 0.62 + (1.0 - 0.62) * fl;
+        const yawBase = 0.22 * (1 - fl) + 0.04 * fl;
+        const yaw = yawBase + 0.03 * Math.sin(t * 0.3) * (1 - fl);
         const ce = Math.cos(el), se = Math.sin(el), cf = Math.cos(phi), sf = Math.sin(phi), cyw = Math.cos(yaw), syw = Math.sin(yaw);
         const off = (k) => FIN.OFFS[k].map((v) => v * e);
         const proj0 = (x, y, z, cy2 = cyw, sy2 = syw) => {
@@ -1011,8 +1000,8 @@
             }
           }
         }
-        const bx0 = W * (mob ? 0.04 : 0.2 + 0.05 * fl), bx1 = W * (mob ? 0.96 : 0.86 + 0.02 * fl);
-        const by0 = H * (0.15 - 0.07 * fl), by1 = H * (0.95 + 0.01 * fl);
+        const bx0 = W * (mob ? 0.04 : 0.2), bx1 = W * (mob ? 0.96 : 0.8);
+        const by0 = H * 0.1, by1 = H * 0.94;
         const S = Math.min((bx1 - bx0) / (x1 - x0), (by1 - by0) / (y1 - y0));
         const ox = (bx0 + bx1) / 2 - S * (x0 + x1) / 2, oy = (by0 + by1) / 2 - S * (y0 + y1) / 2;
         const proj = (x, y, z) => { const q = proj0(x, y, z); return [ox + q[0] * S, oy + q[1] * S]; };
@@ -1029,7 +1018,9 @@
 
         // --- елементи для сортування художника
         const items = [];
+        const showMove = sgn > 0 || fl < 0.9, showDial = sgn < 0 || fl > 0.1;
         for (const p of finParts) {
+          if (p.dialSide ? !showDial : (p.moveSide && !showMove)) continue;
           const o = off(p.k), lift = o[2];
           const ang = p.ang();
           p.ox = o[0]; p.oy = o[1];
@@ -1041,7 +1032,7 @@
             continue;
           }
           const thick = (p.z1 - p.z0) * S * zLen;
-          const n = Math.max(2, Math.min(40, Math.ceil(thick / 1.6)));
+          const n = Math.max(2, Math.min(32, Math.ceil(thick / 2.0)));
           for (let i = 0; i <= n; i++) {
             const z = p.z0 + lift + ((p.z1 - p.z0) * i) / n;
             const cap = sgn > 0 ? i === n : i === 0;
@@ -1066,7 +1057,16 @@
           ctx.rotate(-ang);
         };
 
-        const jewelGlow = 0.5 * (ease((t - FIN.T_L[1]) / 0.6) * (1 - ease((t - FIN.T_COL0) / 0.6)));
+        // м'яка тінь під годинником — «лежить» на темному столі
+        {
+          const c0 = proj(C.x, C.y, 0);
+          const rx = (x1 - x0) * S * 0.55, ry = (y1 - y0) * S * 0.5;
+          ctx.save(); ctx.translate(c0[0] + rx * 0.05, c0[1] + ry * 0.12); ctx.scale(1, ry / rx);
+          const g = ctx.createRadialGradient(0, 0, rx * 0.5, 0, 0, rx * 1.08);
+          g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, rx * 1.08, 0, TAU); ctx.fill();
+          ctx.restore();
+        }
         const base = ctx.getTransform();
         for (const it of items) {
           const p = it.p;
@@ -1133,29 +1133,6 @@
           ctx.setTransform(base);
           ctx.strokeStyle = 'rgba(6,8,14,0.5)'; ctx.lineWidth = 0.7; ctx.stroke();
           ctx.restore();
-          if (p.jewel && jewelGlow > 0.01) {
-            const q = proj(p.cx + p.ox, p.cy + p.oy, it.z);
-            const br = jewelGlow * (0.75 + 0.25 * Math.sin(t * 2.2));
-            const gg = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], 26 * S);
-            gg.addColorStop(0, `rgba(248,113,113,${0.75 * br})`); gg.addColorStop(1, 'rgba(248,113,113,0)');
-            ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(q[0], q[1], 26 * S, 0, TAU); ctx.fill();
-          }
-          // м'які тіні піднятих груп на платині (одразу після грані платини)
-          if (p.name === 'plate' && sgn > 0 && e > 0.02) {
-            const fp = frame(0, 0, it.z);
-            ctx.save(); ctx.transform(fp[0], fp[1], fp[2], fp[3], fp[4], fp[5]);
-            const B = TRAIN.barrel;
-            const grp = [[1, B.x, B.y, 120], [2, (TRAIN.center.x + TRAIN.third.x + TRAIN.fourth.x) / 3, (TRAIN.center.y + TRAIN.third.y + TRAIN.fourth.y) / 3, 130], [3, (BAL.x + ESC_E.x) / 2, (BAL.y + ESC_E.y) / 2, 105]];
-            for (const [k, gx, gy, r] of grp) {
-              const o = off(k), h = o[2];
-              const sx = gx + o[0] + h * 0.2, sy = gy + o[1] + h * 0.3, rr = r + h * 0.3;
-              const al = 0.45 * Math.min(1, h / 60) * (1 - h / 600);
-              const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, rr);
-              g.addColorStop(0, `rgba(0,0,0,${al})`); g.addColorStop(1, 'rgba(0,0,0,0)');
-              ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, rr, 0, TAU); ctx.fill();
-            }
-            ctx.restore();
-          }
         }
 
         // скло: тонкий відблиск над циферблатом після перевороту
@@ -1171,19 +1148,6 @@
           ctx.restore();
         }
 
-        // --- підписи груп
-        if (state.labelsOn) {
-          const out = 1 - ease((t - FIN.T_COL0 + 0.3) / 0.6);
-          const B = TRAIN.barrel;
-          const L = [
-            { txt: 'Пружина зберігає енергію', col: '#f2c26b', at: [B.x + off(1)[0] + 60, B.y + off(1)[1] - 60, 30 + off(1)[2]], dx: 40, dy: -110 },
-            { txt: 'Колеса на рубінах передають її', col: '#fca5a5', at: [TRAIN.third.x + off(2)[0] - 20, TRAIN.third.y + off(2)[1] - 50, 18 + off(2)[2]], dx: -60, dy: -80 },
-            { txt: 'Спуск і балансир — рівними порціями', col: '#7dd3fc', at: [BAL.x + off(3)[0] - 55, BAL.y + off(3)[1] + 25, 27 + off(3)[2]], dx: -60, dy: 90 }
-          ];
-          L.forEach((l, i) => drawFinLabel(proj, l, out * ease((t - FIN.T_L[i]) / 0.6)));
-          const ha = ease((t - FIN.T_HANDS) / 0.7);
-          if (ha > 0.01) drawFinLabel(proj, { txt: 'Стрілки показують результат', col: '#e2e8f0', at: [C.x, C.y, -26.5], dx: 330, dy: -250 }, ha);
-        }
         ctx.restore();
       }
       function drawFinLabel(proj, l, al) {
