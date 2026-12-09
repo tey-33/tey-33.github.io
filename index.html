@@ -695,11 +695,9 @@
       function finGeom() {
         const R = Math.min(W * 0.27, H * 0.34);
         const cx = W * 0.5, cy = H * 0.53;
-        // напівскелетон: нижня частина циферблата відкрита симетричним «півмісяцем».
-        // Межа — дуга кола K (центр над циферблатом), що перетинає край циферблата трохи нижче 3 і 9.
-        const DR = R * 0.81, c = 1.0, y0 = 0.06;
-        const kr = DR * Math.sqrt(1 + c * c + 2 * c * y0);
-        return { R, cx, cy, DR, kx: cx, ky: cy - c * DR, kr };
+        // скелетон: від циферблата лишається кільце з індексами, всередині — увесь механізм
+        const DR = R * 0.81, rin = DR * 0.8;
+        return { R, cx, cy, DR, rin };
       }
       function finCanvas() {
         const c = document.createElement('canvas');
@@ -722,7 +720,7 @@
       }
 
       function buildFinStatic() {
-        const { R, cx, cy, kx, ky, kr } = finGeom();
+        const { R, cx, cy, rin } = finGeom();
         // ---- нижній шар: ремінець, вушка, головка, корпус, циферблат, індекси
         const [base, g] = finCanvas();
 
@@ -838,9 +836,8 @@
         // накладні індекси (полірована сталь, з фаскою і тінню)
         g.save(); g.translate(cx, cy);
         for (let i = 0; i < 12; i++) {
-          if (i >= 4 && i <= 8) continue;      // ці години припадають на відкриту частину
           const a = (i / 12) * TAU;
-          const r0 = DR * (i % 3 === 0 ? 0.70 : 0.75), r1 = DR * 0.93, w = R * (i % 3 === 0 ? 0.03 : 0.024);
+          const r0 = DR * (i % 3 === 0 ? 0.83 : 0.855), r1 = DR * 0.96, w = R * (i % 3 === 0 ? 0.03 : 0.024);
           const offs = i === 0 ? [-w * 1.25, w * 1.25] : [0];
           for (const o of offs) {
             g.save(); g.rotate(a);
@@ -856,33 +853,21 @@
         }
         g.restore();
 
-        // відкрита частина: вирізаємо (циферблат ∖ K), по краю — полірована фаска і м'яка тінь
-        const OPEN = (gg) => { gg.beginPath(); gg.rect(cx - R * 1.2, cy - R * 1.2, R * 2.4, R * 2.4); gg.arc(kx, ky, kr, 0, TAU, true); };
+        // вирізаємо середину циферблата; по краю — полірована фаска і тінь на механізм
         g.save();
-        g.beginPath(); g.arc(cx, cy, DR + 0.5, 0, TAU); g.clip();
         g.globalCompositeOperation = 'destination-out';
         g.fillStyle = '#000';
-        OPEN(g); g.fill('evenodd');
-        g.globalCompositeOperation = 'source-over';
-        // тінь, яку циферблат кидає на механізм
+        g.beginPath(); g.arc(cx, cy, rin, 0, TAU); g.fill();
+        g.restore();
         g.save();
-        OPEN(g); g.clip('evenodd');
-        g.shadowColor = 'rgba(0,0,0,0.8)'; g.shadowBlur = R * 0.05; g.shadowOffsetY = R * 0.018;
-        g.beginPath(); g.arc(kx, ky, kr + R * 0.03, 0, TAU); g.lineWidth = R * 0.06; g.strokeStyle = 'rgba(0,0,0,0.55)'; g.stroke();
+        g.beginPath(); g.arc(cx, cy, rin, 0, TAU); g.clip();
+        const ish = g.createRadialGradient(cx, cy, rin * 0.8, cx, cy, rin);
+        ish.addColorStop(0, 'rgba(0,0,0,0)'); ish.addColorStop(1, 'rgba(0,0,0,0.6)');
+        g.fillStyle = ish; g.fillRect(cx - rin, cy - rin, 2 * rin, 2 * rin);
         g.restore();
-        // внутрішня тінь біля краю реоту
-        g.save();
-        OPEN(g); g.clip('evenodd');
-        const ish = g.createRadialGradient(cx, cy, DR * 0.86, cx, cy, DR);
-        ish.addColorStop(0, 'rgba(0,0,0,0)'); ish.addColorStop(1, 'rgba(0,0,0,0.5)');
-        g.fillStyle = ish; g.beginPath(); g.arc(cx, cy, DR, 0, TAU); g.fill();
-        g.restore();
-        // полірована фаска по краю вирізу
-        g.beginPath(); g.arc(kx, ky, kr, 0, TAU);
-        g.lineWidth = R * 0.012; g.strokeStyle = metal(g, kx, ky, kr, 1.2); g.stroke();
-        g.lineWidth = 1; g.strokeStyle = 'rgba(30,34,42,0.55)';
-        g.beginPath(); g.arc(kx, ky, kr - R * 0.006, 0, TAU); g.stroke();
-        g.restore();
+        g.beginPath(); g.arc(cx, cy, rin + R * 0.006, 0, TAU);
+        g.lineWidth = R * 0.013; g.strokeStyle = metal(g, cx, cy, rin, 1.2); g.stroke();
+        g.beginPath(); g.arc(cx, cy, rin, 0, TAU); g.lineWidth = 1; g.strokeStyle = 'rgba(20,24,30,0.6)'; g.stroke();
 
         // ---- верхній шар: скло (купол) — відблиски
         const [glass, q] = finCanvas();
@@ -901,39 +886,46 @@
         q.fillStyle = eg; q.fillRect(cx - R, cy - R, 2 * R, 2 * R);
         q.restore();
 
-        return { base, glass, W, H, dpr, R, cx, cy, DR, kx, ky, kr };
+        return { base, glass, W, H, dpr, R, cx, cy, DR: R * 0.81, rin };
       }
 
       // Механізм у віконці — справжня симуляція (той самий спуск, що на попередніх слайдах),
       // у реальному часі: балансир 4 Гц, вилка, анкерне колесо.
       function drawHeartWindow(fc) {
-        const { R, cx, cy, DR, kx, ky, kr } = fc;
+        const { cx, cy, rin } = fc;
         ctx.save();
-        // відкрита частина: всередині циферблата і поза колом K
-        ctx.beginPath(); ctx.arc(cx, cy, DR + 1, 0, TAU); ctx.clip();
-        ctx.beginPath(); ctx.rect(cx - R * 1.2, cy - R * 1.2, R * 2.4, R * 2.4); ctx.arc(kx, ky, kr - 1, 0, TAU, true); ctx.clip('evenodd');
+        ctx.beginPath(); ctx.arc(cx, cy, rin + 1, 0, TAU); ctx.clip();
         // платина
-        const pg = ctx.createRadialGradient(cx, cy + DR * 0.4, 0, cx, cy + DR * 0.4, DR);
-        pg.addColorStop(0, '#343c4a'); pg.addColorStop(1, '#11151c');
-        ctx.fillStyle = pg; ctx.fillRect(cx - DR, cy - DR, 2 * DR, 2 * DR);
+        const pg = ctx.createRadialGradient(cx - rin * 0.3, cy - rin * 0.35, 0, cx, cy, rin * 1.05);
+        pg.addColorStop(0, '#3a4250'); pg.addColorStop(1, '#10141b');
+        ctx.fillStyle = pg; ctx.fillRect(cx - rin, cy - rin, 2 * rin, 2 * rin);
         // механізм: вісь центрального колеса = вісь стрілок; поворот — балансир рівно на «6»
         const C = TRAIN.center;
-        const k = DR / 196;
+        const k = rin / 182;
         const rot = Math.PI / 2 - Math.atan2(BAL.y - C.y, BAL.x - C.x);
         ctx.translate(cx, cy); ctx.scale(k, k); ctx.rotate(rot); ctx.translate(-C.x, -C.y);
+        // тонкі концентричні кола «перлажу» на платині
+        ctx.strokeStyle = 'rgba(255,255,255,0.035)'; ctx.lineWidth = 1 / k;
+        for (let r = 30; r < 260; r += 22) { ctx.beginPath(); ctx.arc(C.x, C.y, r, 0, TAU); ctx.stroke(); }
         const ang = getGearAngles(), fg = fourthGeom(state.freq);
         const T = TRAIN.third, Q = TRAIN.fourth;
-        drawMainspringBarrel(ctx, ang.barrel, state.arborAngle, state.reserve, false);
-        drawSpokedGear(ctx, { x: C.x, y: C.y, radius: C.r, teeth: C.teeth, angle: ang.center, rimWidth: 6.5, spokes: 5, hubRadius: 18, toothHeight: 2.0 * (2 * C.r / C.teeth) });
-        drawSpokedGear(ctx, { x: T.x, y: T.y, radius: T.r, teeth: T.teeth, angle: ang.third, rimWidth: 6, spokes: 5, hubRadius: 13, toothHeight: 2.0 * (2 * T.r / T.teeth) });
-        drawPinion(ctx, T.x, T.y, T.pinionR, T.pinion, ang.third); drawJewel(ctx, T.x, T.y);
-        drawSpokedGear(ctx, { x: Q.x, y: Q.y, radius: fg.r, teeth: fg.z, angle: ang.fourth, rimWidth: 5.5, spokes: 5, hubRadius: 11, toothHeight: 2.0 * (2 * fg.r / fg.z) });
-        drawPinion(ctx, Q.x, Q.y, Q.pinionR, Q.pinion, ang.fourth); drawJewel(ctx, Q.x, Q.y);
+        const fBarrel = () => drawMainspringBarrel(ctx, ang.barrel, state.arborAngle, state.reserve, false);
+        const fC = () => drawSpokedGear(ctx, { x: C.x, y: C.y, radius: C.r, teeth: C.teeth, angle: ang.center, rimWidth: 6.5, spokes: 5, hubRadius: 18, toothHeight: 2.0 * (2 * C.r / C.teeth) });
+        const fT = () => drawSpokedGear(ctx, { x: T.x, y: T.y, radius: T.r, teeth: T.teeth, angle: ang.third, rimWidth: 6, spokes: 5, hubRadius: 13, toothHeight: 2.0 * (2 * T.r / T.teeth) });
+        const fQ = () => drawSpokedGear(ctx, { x: Q.x, y: Q.y, radius: fg.r, teeth: fg.z, angle: ang.fourth, rimWidth: 5.5, spokes: 5, hubRadius: 11, toothHeight: 2.0 * (2 * fg.r / fg.z) });
+        const fE = () => drawEscapeWheel(ctx, ang.escape, false);
+        const fB = () => drawBalanceWheel(ctx, state.balanceAngle, false);
+        const fF = () => drawPalletFork(ctx, state.forkAngle, false);
+        shadowPass([fBarrel, fC, fT, fQ, fE, fB, fF], 3);
+        fBarrel();
+        fC(); drawPinion(ctx, C.x, C.y, C.pinionR, C.pinion, ang.center);
+        fT(); drawPinion(ctx, T.x, T.y, T.pinionR, T.pinion, ang.third); drawJewel(ctx, T.x, T.y);
+        fQ(); drawPinion(ctx, Q.x, Q.y, Q.pinionR, Q.pinion, ang.fourth); drawJewel(ctx, Q.x, Q.y);
         drawPinion(ctx, ESC_E.x, ESC_E.y, fg.escPinionR, TRAIN.escPinion, ang.escape);
-        drawEscapeWheel(ctx, ang.escape, false);
-        drawBalanceWheel(ctx, state.balanceAngle, false);
+        fE();
+        fB();
         drawHairspring(ctx, state.balanceAngle);
-        drawPalletFork(ctx, state.forkAngle, false);
+        fF();
         drawRollers(ctx, state.balanceAngle, false);
         drawJewel(ctx, BAL.x, BAL.y, 4.2);
         ctx.restore();
@@ -964,7 +956,7 @@
         const a = state.fx.finale;
         if (a < 0.01) return;
         if (!finCache || finCache.W !== W || finCache.H !== H || finCache.dpr !== dpr) finCache = buildFinStatic();
-        const { R, cx, cy, DR, kx, ky, kr } = finCache;
+        const { R, cx, cy, DR, rin } = finCache;
         ctx.save();
         ctx.globalAlpha = Math.min(1, a * 1.05);
         ctx.drawImage(cachedBg('hands', (g2) => {
@@ -981,8 +973,7 @@
           sh.addColorStop(0, 'rgba(255,255,255,0.16)'); sh.addColorStop(0.08, 'rgba(255,255,255,0)');
           sh.addColorStop(0.42, 'rgba(255,255,255,0)'); sh.addColorStop(0.5, 'rgba(255,255,255,0.12)'); sh.addColorStop(0.58, 'rgba(255,255,255,0)');
           sh.addColorStop(0.92, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(255,255,255,0.16)');
-          ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, DR, 0, TAU); ctx.clip();
-          ctx.beginPath(); ctx.arc(kx, ky, kr, 0, TAU); ctx.fillStyle = sh; ctx.fill(); ctx.restore();
+          ctx.beginPath(); ctx.arc(cx, cy, DR, 0, TAU); ctx.arc(cx, cy, rin, 0, TAU, true); ctx.fillStyle = sh; ctx.fill();
         }
 
         // поточний час (секундна — 8 кроків на секунду, як у механіки на 4 Гц)
