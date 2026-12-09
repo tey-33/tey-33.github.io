@@ -1954,6 +1954,8 @@
         { name: 'secHand', prof: SEC_HAND, z0: 30.2, z1: 30.5, side: '#7f1d1d', top: ['#fca5a5', '#dc2626'], rate: 60, phase: PH_S, dz: 0, hub: 1.6, sec: true }
       ];
 
+      function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+      function mixCol(a, b, t) { return `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)},${Math.round(a[1] + (b[1] - a[1]) * t)},${Math.round(a[2] + (b[2] - a[2]) * t)})`; }
       function drawHands3D(t) {
         const a = state.fx.hands;
         if (a < 0.01) return;
@@ -2088,7 +2090,11 @@
           // точка на поверхні трубки, повернута до глядача
           const onTube = (r, z) => proj(r * syw, r * cyw, z);
           const tagS = (q, dx, dy, text, col) => {
-            const tx = q[0] + dx, ty = q[1] + dy;
+            ctx.font = '600 16px "Inter", "Segoe UI", system-ui, sans-serif';
+            const tw0 = ctx.measureText(text).width + 20;
+            // підпис завжди повністю на екрані
+            const tx = dx < 0 ? Math.max(16 + tw0, q[0] + dx) : Math.min(W - 16 - tw0, q[0] + dx);
+            const ty = Math.max(130, Math.min(H - 90, q[1] + dy));
             ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(tx, ty);
             ctx.strokeStyle = col; ctx.globalAlpha = la * 0.6; ctx.lineWidth = 1.2; ctx.stroke();
             ctx.globalAlpha = la;
