@@ -685,6 +685,350 @@
       }
 
       // =====================================================================
+      // ФІНАЛ: 3D-розбірка механізму → збирання → переворот циферблатом догори
+      // =====================================================================
+      // Модель у тих самих координатах, що й 2D-механізм (вид з боку механізму),
+      // вісь z — вгору від платини. Шари: 0 — корпус, платина з рубінами, циферблат і стрілки
+      // (під платиною), 1 — барабан із пружиною, 2 — колісна система, 3 — спуск і балансир.
+      // Рендер — «шарове видавлювання» з сортуванням художника (усі зрізи паралельні).
+      const FIN = {
+        T_EXP0: 0.4, T_EXP1: 2.0,          // розбірка
+        T_L: [1.6, 4.3, 7.0],              // підписи шарів (під текст підсумку)
+        T_COL0: 9.4, T_COL1: 10.8,         // збирання
+        T_FLIP0: 10.6, T_FLIP1: 12.8,      // переворот
+        T_HANDS: 12.4,                     // підпис «стрілки»
+        // рознесення груп «віялом»: барабан — вправо, колеса — вгору, спуск і балансир — вліво
+        OFFS: [[0, 0, 0], [190, -30, 120], [-10, -150, 260], [-250, 70, 150]],
+        MECH_SLOW: 0.25                    // механізм у розібраному вигляді — сповільнено вчетверо
+      };
+      let finParts = null, finLastStep = 0;
+
+      function ease(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
+      function arcPts(r, a0, a1, n) {
+        const out = [];
+        for (let i = 0; i <= n; i++) { const a = a0 + ((a1 - a0) * i) / n; out.push([Math.cos(a) * r, Math.sin(a) * r]); }
+        return out;
+      }
+      function spokeHoles(rimIn, hubR, spokes, wHalf) {
+        const holes = [];
+        for (let s = 0; s < spokes; s++) {
+          const a0 = (s * TAU) / spokes + wHalf / rimIn * 1.0, a1 = ((s + 1) * TAU) / spokes - wHalf / rimIn * 1.0;
+          const b0 = (s * TAU) / spokes + wHalf / hubR, b1 = ((s + 1) * TAU) / spokes - wHalf / hubR;
+          holes.push(arcPts(rimIn, a0, a1, 14).concat(arcPts(hubR, b1, b0, 5)));
+        }
+        return holes;
+      }
+      function escProfile() {
+        const { Rl, Rh, Rr, CLUB, FRONT, BACK, N, P } = ESC;
+        const pol = (a, r) => [Math.cos(a) * r, Math.sin(a) * r];
+        const out = [];
+        for (let k = 0; k < N; k++) {
+          const b = k * P;
+          out.push(pol(b - BACK, Rr), pol(b - CLUB, Rh), pol(b, Rl), pol(b - FRONT, Rr));
+          const arc = arcPts(Rr, b - FRONT, b + P - BACK, 3); arc.shift(); arc.pop();
+          out.push(...arc);
+        }
+        return out;
+      }
+      const scaleProf = (prof, k) => prof.map(([x, y]) => [x * k, y * k]);
+
+      const STEEL = { side: '#3b4452', top: ['#e5e9f0', '#8a95a6'] };
+      const DSTEEL = { side: '#1f2530', top: ['#7d8899', '#3e4757'] };
+      const BRASS = { side: '#6b4510', top: ['#fde68a', '#c98a1c'] };
+      const RUBY = { side: '#7f1d1d', top: ['#fecaca', '#dc2626'] };
+      const BLUE = { side: '#0c4a6e', top: ['#bae6fd', '#0ea5e9'] };
+
+      function buildFinParts() {
+        const B = TRAIN.barrel, C = TRAIN.center, T = TRAIN.third, Q = TRAIN.fourth, fg = fourthGeom(4);
+        const parts = [];
+        const add = (o) => { parts.push(Object.assign({ k: 0, cx: 0, cy: 0, ang: () => 0, holes: [] }, o)); };
+
+        // --- шар 0: корпус, заводна головка, платина з рубінами
+        add({ name: 'case', prof: circleProfile(304, 96), holes: [circleProfile(281, 96)], z0: -28, z1: 16, ...DSTEEL, top: ['#9aa4b4', '#4a5363'] });
+        const crown = [];
+        for (let i = 0; i <= 16; i++) { const y = -24 + (48 * i) / 16; crown.push([i % 2 ? 330 : 327, y]); }
+        add({ name: 'crown', prof: [[302, -24]].concat(crown).concat([[302, 24]]), z0: -16, z1: 8, ...STEEL });
+        add({ name: 'plate', prof: circleProfile(280, 96), z0: 0, z1: 10, side: '#1a1f29', top: ['#3a4352', '#232a36'], decor: decorPlate, decorSide: 1 });
+        const jewelAt = [[C.x, C.y], [T.x, T.y], [Q.x, Q.y], [ESC_E.x, ESC_E.y], [FORK.x, FORK.y], [BAL.x, BAL.y]];
+        for (const [x, y] of jewelAt) add({ name: 'jewel', cx: x, cy: y, prof: circleProfile(6, 18), holes: [circleProfile(1.8, 10)], z0: 10, z1: 12.5, ...RUBY, jewel: true });
+
+        // циферблат і стрілки — під платиною (видно після перевороту)
+        add({ name: 'dial', cx: C.x, cy: C.y, prof: circleProfile(242, 96), z0: -15, z1: -11, side: '#b8ae98', top: ['#fbf8f1', '#ddd5c3'], decor: decorDial, decorSide: -1 });
+        const handAng = (th) => () => Math.atan2(Math.cos(th()), Math.sin(th()));
+        const now = () => { const d = new Date(); return d; };
+        const thH = () => { const d = now(); return ((d.getHours() % 12) + d.getMinutes() / 60 + d.getSeconds() / 3600) / 12 * TAU; };
+        const thM = () => { const d = now(); return (d.getMinutes() + d.getSeconds() / 60 + d.getMilliseconds() / 60000) / 60 * TAU; };
+        const thS = () => { const d = now(); const s = d.getSeconds() + Math.floor(d.getMilliseconds() / 125) / 8; return s / 60 * TAU; };
+        add({ name: 'hourHand', cx: C.x, cy: C.y, prof: scaleProf(HOUR_HAND, 6.4), z0: -18.5, z1: -16.5, ...G_H, ang: handAng(thH) });
+        add({ name: 'minHand', cx: C.x, cy: C.y, prof: scaleProf(MIN_HAND, 6.1), z0: -21.5, z1: -19.5, ...G_M, ang: handAng(thM) });
+        add({ name: 'secHand', cx: C.x, cy: C.y, prof: scaleProf(SEC_HAND, 5.4), z0: -24, z1: -23, ...G_S, ang: handAng(thS) });
+        add({ name: 'cap', cx: C.x, cy: C.y, prof: circleProfile(7, 20), z0: -25.5, z1: -23.5, ...G_S });
+
+        // --- шар 1: барабан із пружиною і храповик
+        add({ name: 'barrel', k: 1, cx: B.x, cy: B.y, prof: gearProfile(B.teeth, B.r, 2.0 * B.r / B.teeth), z0: 12, z1: 30, ...BRASS, ang: () => FIN_A.barrel, decor: decorBarrel, decorSide: 1 });
+        add({ name: 'ratchet', k: 1, cx: B.x, cy: B.y, prof: gearProfile(RATCHET.teeth, 45, 2.4), holes: [], z0: 31, z1: 35, ...STEEL, ang: () => 0, decor: decorRatchet, decorSide: 1 });
+
+        // --- шар 2: колісна система (колесо + триб на одній осі)
+        const wheel = (W, r, z, spokes, hub, angF, rim) => {
+          add({ name: 'wheel', k: 2, cx: W.x, cy: W.y, prof: gearProfile(z, r, 2.0 * r / z), holes: spokeHoles(r - rim, hub, spokes, 2.4), z0: 15, z1: 18, ...BRASS, ang: angF, rod: [6, 21, 1.9] });
+          add({ name: 'pinion', k: 2, cx: W.x, cy: W.y, prof: gearProfile(W.pinion, W.pinionR, 1.6 * W.pinionR / W.pinion), z0: 10.5, z1: 15, ...STEEL, ang: angF });
+        };
+        wheel(C, C.r, C.teeth, 5, 9, () => FIN_A.center, 6.5);
+        wheel(T, T.r, T.teeth, 5, 7, () => FIN_A.third, 6);
+        wheel(Q, fg.r, fg.z, 5, 6, () => FIN_A.fourth, 5.5);
+
+        // --- шар 3: анкерне колесо, вилка з палетами, балансир із волоском
+        add({ name: 'escWheel', k: 3, cx: ESC_E.x, cy: ESC_E.y, prof: escProfile(), holes: spokeHoles(ESC.Rr - 4.5, 5.5, 4, 1.8), z0: 14, z1: 16.5, ...BRASS, ang: () => FIN_A.esc, rod: [6, 20, 1.5] });
+        add({ name: 'escPinion', k: 3, cx: ESC_E.x, cy: ESC_E.y, prof: gearProfile(TRAIN.escPinion, fg.escPinionR, 1.8 * fg.escPinionR / TRAIN.escPinion), z0: 10.5, z1: 14, ...STEEL, ang: () => FIN_A.esc });
+        const forkAng = () => LINE_PSI + FIN_A.fork;
+        add({ name: 'fork', k: 3, cx: FORK.x, cy: FORK.y, prof: FORK_POLY, z0: 19, z1: 21, ...STEEL, ang: forkAng, rod: [10, 23, 1.6] });
+        for (const key of ['E', 'X']) {
+          const p = ESC.pallets[key];
+          const poly = [p.L, [p.L[0] + p.len * p.v[0], p.L[1] + p.len * p.v[1]], [p.X[0] + p.len * p.v[0], p.X[1] + p.len * p.v[1]], p.X];
+          add({ name: 'pallet', k: 3, cx: FORK.x, cy: FORK.y, prof: poly, z0: 14, z1: 21.2, ...RUBY, ang: forkAng });
+        }
+        const balA = () => LINE_PSI + Math.PI + FIN_A.bal;
+        add({ name: 'roller', k: 3, cx: BAL.x, cy: BAL.y, prof: circleProfile(SAFETY_R, 28), z0: 19, z1: 21, ...STEEL, ang: balA });
+        add({ name: 'impulsePin', k: 3, cx: BAL.x, cy: BAL.y, prof: circleProfile(1.6, 10).map(([x, y]) => [x + PIN_R, y]), z0: 18, z1: 21.5, ...RUBY, ang: balA });
+        add({ name: 'balance', k: 3, cx: BAL.x, cy: BAL.y, prof: circleProfile(BAL.r, 72), holes: spokeHoles(BAL.r - 7, 6, 3, 2.6), z0: 24, z1: 27.5, ...BRASS, ang: balA, rod: [12, 31, 1.6], decor: decorHairspring, decorSide: 1 });
+        return parts;
+      }
+
+      // кути деталей у фіналі
+      const FIN_A = { esc: 0, fork: 0, bal: 0, fourth: 0, third: 0, center: 0, barrel: 0 };
+      function updateFinMech(tm) {
+        const f = 4;                                      // Гц
+        const A = 215 * DEG;
+        const th = A * Math.sin(TAU * f * tm);
+        FIN_A.bal = th;
+        FIN_A.fork = ESC.AMAX * Math.max(-1, Math.min(1, th / LIFT_HALF));
+        const steps = 2 * f * tm + 0.25;                  // перетин нуля — кожні пів періоду
+        const k = Math.floor(steps), fr = steps - k;
+        const jump = ease(Math.min(1, fr / 0.07));
+        FIN_A.esc = (ESC.P / 2) * (k + jump);
+        FIN_A.fourth = -FIN_A.esc * TRAIN.escPinion / fourthTeethFor(4);
+        FIN_A.third = -FIN_A.fourth * TRAIN.fourth.pinion / TRAIN.third.teeth;
+        FIN_A.center = -FIN_A.third * TRAIN.third.pinion / TRAIN.center.teeth;
+        FIN_A.barrel = -FIN_A.center * TRAIN.center.pinion / TRAIN.barrel.teeth;
+        return k;
+      }
+
+      // ---- декор поверхонь (малюється в локальних координатах деталі через proj)
+      function decorPlate(L) {
+        // концентричне «перлаже» — кілька тонких кіл
+        for (let r = 40; r < 270; r += 38) { L.circle(0, 0, r); }
+        ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+      function decorDial(L) {
+        ctx.beginPath();
+        for (let i = 0; i < 60; i++) {
+          if (i % 5 === 0) continue;
+          const a = (i / 60) * TAU;
+          L.line(Math.cos(a) * 226, Math.sin(a) * 226, Math.cos(a) * 234, Math.sin(a) * 234);
+        }
+        ctx.strokeStyle = 'rgba(40,45,55,0.55)'; ctx.lineWidth = 1.1; ctx.stroke();
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * TAU, c = Math.cos(a), s = Math.sin(a), w = i % 3 === 0 ? 5 : 3.2;
+          const r0 = i % 3 === 0 ? 186 : 198, r1 = 234;
+          L.poly([[c * r0 - s * w, s * r0 + c * w], [c * r1 - s * w, s * r1 + c * w], [c * r1 + s * w, s * r1 - c * w], [c * r0 + s * w, s * r0 - c * w]]);
+          ctx.fillStyle = '#1f2633'; ctx.fill();
+        }
+        L.circle(0, 0, 236); ctx.strokeStyle = 'rgba(40,45,55,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+      function decorBarrel(L) {
+        const B = TRAIN.barrel;
+        L.circle(0, 0, B.r - 9); ctx.fillStyle = '#0d1119'; ctx.fill();
+        // пружина: архімедова спіраль
+        ctx.beginPath();
+        const r0 = 22, r1 = B.r - 13, turns = 7, n = 260;
+        for (let i = 0; i <= n; i++) {
+          const u = i / n, a = u * turns * TAU, r = r0 + (r1 - r0) * u;
+          L.to(Math.cos(a) * r, Math.sin(a) * r, i === 0);
+        }
+        ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.6; ctx.stroke();
+      }
+      function decorRatchet(L) {
+        L.circle(0, 0, 14); ctx.fillStyle = '#5b6575'; ctx.fill();
+        L.poly([[-6, -6], [6, -6], [6, 6], [-6, 6]]); ctx.fillStyle = '#1f2530'; ctx.fill();
+      }
+      function decorHairspring(L) {
+        ctx.beginPath();
+        const r0 = 9, r1 = 34, turns = 9, n = 300;
+        for (let i = 0; i <= n; i++) {
+          const u = i / n, a = u * turns * TAU, r = r0 + (r1 - r0) * u;
+          L.to(Math.cos(a) * r, Math.sin(a) * r, i === 0);
+        }
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.3; ctx.stroke();
+      }
+
+      function drawFinale(dtUnused) {
+        const a = state.fx.finale;
+        if (a < 0.01) return;
+        if (!finParts) finParts = buildFinParts();
+        const t = state.finT;
+
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, a * 1.05);
+        ctx.drawImage(cachedBg('hands', (g2) => {
+          const bg = g2.createRadialGradient(W * 0.62, H * 0.55, 0, W * 0.62, H * 0.55, Math.max(W, H) * 0.75);
+          bg.addColorStop(0, '#141b29'); bg.addColorStop(1, '#05070c');
+          g2.fillStyle = bg; g2.fillRect(0, 0, W, H);
+        }), 0, 0, W, H);
+
+        // --- таймлайн
+        const e = ease((t - FIN.T_EXP0) / (FIN.T_EXP1 - FIN.T_EXP0)) * (1 - ease((t - FIN.T_COL0) / (FIN.T_COL1 - FIN.T_COL0)));
+        const fl = ease((t - FIN.T_FLIP0) / (FIN.T_FLIP1 - FIN.T_FLIP0));
+        const phi = Math.PI * fl;
+        const steps = updateFinMech(state.finMechT);
+        if (steps !== finLastStep) { if (fl < 0.3 && !state.isPaused) playTickSound(steps % 2 === 0, 0.55); finLastStep = steps; }
+
+        // --- камера: кути, а масштаб і центр — автокадрування за габаритами деталей
+        const C = TRAIN.center;
+        const mob = W < H;
+        const el = 0.52 + (1.02 - 0.52) * fl;
+        const yawBase = 0.30 * (1 - fl) + 0.05 * fl;
+        const yaw = yawBase + 0.06 * Math.sin(t * 0.25) * (1 - fl);
+        const ce = Math.cos(el), se = Math.sin(el), cf = Math.cos(phi), sf = Math.sin(phi), cyw = Math.cos(yaw), syw = Math.sin(yaw);
+        const off = (k) => FIN.OFFS[k].map((v) => v * e);
+        const proj0 = (x, y, z, cy2 = cyw, sy2 = syw) => {
+          const y1 = y * cf - z * sf, z1 = y * sf + z * cf;
+          const xr = x * cy2 - y1 * sy2, yr = x * sy2 + y1 * cy2;
+          return [xr, -z1 * ce + yr * se];
+        };
+        if (!finParts.ext) finParts.forEach((p) => { p.ext = Math.max(...p.prof.map(([x, y]) => Math.hypot(x, y))); });
+        let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+        const cyB = Math.cos(yawBase), syB = Math.sin(yawBase);
+        for (const p of finParts) {
+          if (p.name === 'jewel' || p.name === 'pallet' || p.name === 'impulsePin') continue;
+          const o = off(p.k);
+          for (let i = 0; i < 8; i++) {
+            const aa = (i / 8) * TAU, xx = p.cx + Math.cos(aa) * p.ext + o[0], yy = p.cy + Math.sin(aa) * p.ext + o[1];
+            for (const zz of [p.z0 + o[2], p.z1 + o[2]]) {
+              const q = proj0(xx, yy, zz, cyB, syB);
+              x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]);
+            }
+          }
+        }
+        const bx0 = W * (mob ? 0.04 : 0.2 + 0.03 * fl), bx1 = W * (mob ? 0.96 : 0.86 + 0.04 * fl);
+        const by0 = H * (0.15 - 0.06 * fl), by1 = H * 0.95;
+        const S = Math.min((bx1 - bx0) / (x1 - x0), (by1 - by0) / (y1 - y0));
+        const ox = (bx0 + bx1) / 2 - S * (x0 + x1) / 2, oy = (by0 + by1) / 2 - S * (y0 + y1) / 2;
+        const proj = (x, y, z) => { const q = proj0(x, y, z); return [ox + q[0] * S, oy + q[1] * S]; };
+        const nd = cf * se - sf * cyw * ce;            // нормаль зрізів до камери
+        const sgn = nd >= 0 ? 1 : -1;
+
+        const zA = proj0(0, 0, 0), zB = proj0(0, 0, 1);
+        const zLen = Math.hypot(zB[0] - zA[0], zB[1] - zA[1]);
+        // --- елементи для сортування художника
+        const items = [];
+        for (const p of finParts) {
+          const o = off(p.k), lift = o[2];
+          const ang = p.ang();
+          p.ox = o[0]; p.oy = o[1];
+          const thick = (p.z1 - p.z0) * S * zLen;          // реальна видима товщина в пікселях
+          const n = Math.max(2, Math.min(40, Math.ceil(thick / 1.6)));
+          for (let i = 0; i <= n; i++) {
+            const z = p.z0 + lift + ((p.z1 - p.z0) * i) / n;
+            const cap = sgn > 0 ? i === n : i === 0;
+            items.push({ p, z, cap, ang, key: z * sgn + p.k * 0.001 });
+          }
+          if (p.rod) {
+            const [za, zb, rr] = p.rod;
+            const lo = { p, rodSeg: [za + lift, p.z0 + lift], r: rr, key: (sgn > 0 ? za : p.z0) * sgn + lift * sgn - 0.01 };
+            const hi = { p, rodSeg: [p.z1 + lift, zb + lift], r: rr, key: (sgn > 0 ? zb : p.z1) * sgn + lift * sgn + 0.01 };
+            items.push(lo, hi);
+          }
+        }
+        items.sort((u, v) => u.key - v.key);
+
+        // локальний «пензель» для декору
+        const mkL = (p, ang, z) => {
+          const c = Math.cos(ang), s = Math.sin(ang);
+          const P = (x, y) => proj(p.cx + p.ox + x * c - y * s, p.cy + p.oy + x * s + y * c, z);
+          return {
+            to(x, y, first) { const q = P(x, y); first ? ctx.moveTo(q[0], q[1]) : ctx.lineTo(q[0], q[1]); },
+            line(x0, y0, x1, y1) { const a0 = P(x0, y0), a1 = P(x1, y1); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(a1[0], a1[1]); },
+            poly(pts) { ctx.beginPath(); pts.forEach(([x, y], i) => { const q = P(x, y); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath(); },
+            circle(x, y, r) { ctx.beginPath(); for (let i = 0; i <= 48; i++) { const a = (i / 48) * TAU; const q = P(x + Math.cos(a) * r, y + Math.sin(a) * r); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); } ctx.closePath(); }
+          };
+        };
+        const trace = (p, ang, z, pts) => {
+          const c = Math.cos(ang), s = Math.sin(ang);
+          pts.forEach(([x, y], i) => { const q = proj(p.cx + p.ox + x * c - y * s, p.cy + p.oy + x * s + y * c, z); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+          ctx.closePath();
+        };
+
+        const jewelGlow = 0.5 * (ease((t - FIN.T_L[1]) / 0.6) * (1 - ease((t - FIN.T_COL0) / 0.6)));
+        for (const it of items) {
+          const p = it.p;
+          if (it.rodSeg) {
+            const q0 = proj(p.cx + p.ox, p.cy + p.oy, it.rodSeg[0]), q1 = proj(p.cx + p.ox, p.cy + p.oy, it.rodSeg[1]);
+            ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]);
+            ctx.strokeStyle = '#9aa4b4'; ctx.lineWidth = Math.max(1.5, 2 * it.r * S); ctx.lineCap = 'round'; ctx.stroke();
+            continue;
+          }
+          ctx.beginPath();
+          trace(p, it.ang, it.z, p.prof);
+          for (const h of p.holes) trace(p, it.ang, it.z, h);
+          if (it.cap) {
+            const q0 = proj(p.cx + p.ox - 60, p.cy + p.oy - 60, it.z), q1 = proj(p.cx + p.ox + 60, p.cy + p.oy + 60, it.z);
+            const g = ctx.createLinearGradient(q0[0], q0[1], q1[0], q1[1]);
+            g.addColorStop(0, p.top[0]); g.addColorStop(1, p.top[1]);
+            ctx.fillStyle = g; ctx.fill('evenodd');
+            ctx.strokeStyle = 'rgba(8,10,16,0.45)'; ctx.lineWidth = 0.7; ctx.stroke();
+            if (p.decor && p.decorSide === sgn) p.decor(mkL(p, it.ang, it.z));
+            if (p.jewel && jewelGlow > 0.01) {
+              const q = proj(p.cx + p.ox, p.cy + p.oy, it.z);
+              const br = jewelGlow * (0.75 + 0.25 * Math.sin(t * 2.2));
+              const gg = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], 26 * S);
+              gg.addColorStop(0, `rgba(248,113,113,${0.75 * br})`); gg.addColorStop(1, 'rgba(248,113,113,0)');
+              ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(q[0], q[1], 26 * S, 0, TAU); ctx.fill();
+            }
+          } else {
+            ctx.fillStyle = p.side; ctx.fill('evenodd');
+          }
+        }
+
+        // --- підписи шарів
+        if (state.labelsOn) {
+          const out = 1 - ease((t - FIN.T_COL0 + 0.3) / 0.6);
+          const B = TRAIN.barrel;
+          const L = [
+            { txt: 'Пружина зберігає енергію', col: '#f2c26b', at: [B.x + off(1)[0] + 60, B.y + off(1)[1] - 60, 30 + off(1)[2]], dx: 40, dy: -110 },
+            { txt: 'Колеса на рубінах передають її', col: '#fca5a5', at: [TRAIN.third.x + off(2)[0] - 20, TRAIN.third.y + off(2)[1] - 50, 18 + off(2)[2]], dx: -60, dy: -80 },
+            { txt: 'Спуск і балансир — рівними порціями', col: '#7dd3fc', at: [BAL.x + off(3)[0] - 55, BAL.y + off(3)[1] + 25, 27 + off(3)[2]], dx: -60, dy: 90 }
+          ];
+          L.forEach((l, i) => drawFinLabel(proj, l, out * ease((t - FIN.T_L[i]) / 0.6)));
+          const ha = ease((t - FIN.T_HANDS) / 0.7);
+          if (ha > 0.01) drawFinLabel(proj, { txt: 'Стрілки показують результат', col: '#e2e8f0', at: [C.x, C.y, -25.5], dx: 330, dy: -250 }, ha);
+        }
+        ctx.restore();
+      }
+      function drawFinLabel(proj, l, al) {
+        if (al < 0.01) return;
+        const q = proj(...l.at);
+        const fs = Math.max(14, Math.min(22, Math.min(W, H) / 46));
+        ctx.save();
+        ctx.globalAlpha *= al;
+        ctx.font = `600 ${fs}px Inter, system-ui, sans-serif`;
+        const tw = ctx.measureText(l.txt).width;
+        let x = q[0] + l.dx * fs / 20, y = q[1] + l.dy * fs / 20;
+        const pw = tw + 1.2 * fs + 20;
+        x = Math.max(16 + (l.dx < 0 ? pw : 0), Math.min(W - 16 - (l.dx < 0 ? 0 : pw), x));
+        y = Math.max(fs * 4, Math.min(H - fs * 3, y));
+        ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(x, y);
+        ctx.strokeStyle = 'rgba(203,213,225,0.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.beginPath(); ctx.arc(q[0], q[1], 3.2, 0, TAU); ctx.fillStyle = l.col; ctx.fill();
+        const padX = fs * 0.6, h = fs * 1.75, bx = l.dx < 0 ? x - tw - 2 * padX : x;
+        ctx.beginPath(); ctx.roundRect(bx, y - h / 2, tw + 2 * padX, h, 8);
+        ctx.fillStyle = 'rgba(10,14,22,0.85)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = l.col; ctx.textBaseline = 'middle';
+        ctx.fillText(l.txt, bx + padX, y + 1);
+        ctx.restore();
+      }
+
+      // =====================================================================
       // СТАН І ФІЗИКА (кінематика спуску — та сама, що перевірена в повній версії)
       // =====================================================================
       const state = {
@@ -718,8 +1062,9 @@
         hist: [],
         lastHistT: -1,
         camera: { x: 0, y: 0, zoom: 1, tx: 0, ty: 0, tz: 1 },
-        fx: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0, wind: 0, jewels: 0, hands: 0 },
-        fxT: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0, wind: 0, jewels: 0, hands: 0 }
+        fx: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0, wind: 0, jewels: 0, hands: 0, finale: 0 },
+        fxT: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0, wind: 0, jewels: 0, hands: 0, finale: 0 },
+        finT: 0, finMechT: 0
       };
 
       function initEscapement() {
@@ -817,10 +1162,10 @@
           speed: 1, fx: { hands: 1 }, viewMode: 'full'
         },
         {
-          title: 'Усе разом — рівний ритм',
-          sub: 'Пружина дає енергію, рубіни зменшують тертя, спуск і балансир відмірюють 8 тіків за секунду, а стрілки показують результат.',
-          view: { x: -125, y: 92, zoom: 0.86 },
-          speed: 0.25, fx: { graph: 1, dial: 1 }, viewMode: 'full'
+          title: 'Підсумок',
+          sub: '',
+          view: { x: -118, y: 8, zoom: 1.0 },
+          speed: 1, fx: { finale: 1 }, viewMode: 'full'
         }
       ];
 
@@ -917,6 +1262,7 @@
       }
       function next() {
         if (state.scene === SC.wind && windStep < WIND_SUBS.length - 1) setWindStep(windStep + 1);
+        else if (state.scene === SC.rhythm) state.finT = Math.max(state.finT, FIN.T_FLIP1 + 0.2);   // → на фіналі: одразу до циферблата
         else goScene(state.scene + 1);
       }
       function prev() {
@@ -937,6 +1283,7 @@
         windStepsEl.classList.toggle('hidden', i !== SC.wind);
         if (i === SC.wind) setWindStep(0);
         if (i === SC.hands) state.handsT = 0;
+        if (i === SC.rhythm) { state.finT = 0; state.finMechT = 0; }
         document.querySelectorAll('#controls .dot').forEach((d) => d.classList.toggle('active', +d.dataset.s === i));
         capEl.classList.add('hidden');
         clearTimeout(captionTimer);
@@ -944,7 +1291,7 @@
           capStep.textContent = `${i + 1} / ${SCENES.length}`;
           capTitle.textContent = s.title;
           capSub.textContent = i === SC.wind ? WIND_SUBS[windStep] : s.sub;
-          capSub.style.display = i === SC.rhythm ? '' : 'none';   // текст під заголовком — лише на підсумку
+          capSub.style.display = 'none';   // текст під заголовками не показуємо
           if (state.labelsOn) capEl.classList.remove('hidden');
         }, 380);
       }
@@ -1892,11 +2239,12 @@
 
         updateWinding(dt);
         state.handsT += dt;
+        if (!state.isPaused) { state.finT += dt; state.finMechT += dt * FIN.MECH_SLOW; }
         const exT = 0;
         state.explode += (exT - state.explode) * (1 - Math.exp(-1.6 * dt));
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const covered = state.fx.hands > 0.96;   // 3D-сцена повністю непрозора — механізм під нею не малюємо
+        const covered = Math.max(state.fx.hands, state.fx.finale) > 0.96;   // 3D-сцена повністю непрозора — механізм під нею не малюємо
         if (!covered) {
           drawBackground();
           renderWorld();
@@ -1905,8 +2253,8 @@
           drawJewelSection(clock);
         }
         drawHands3D(clock);
-        drawGraph();
-        drawDial();
+        drawFinale();
+        if (state.fx.finale < 0.5) drawDial();
         requestAnimationFrame(frame);
       }
 
