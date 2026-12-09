@@ -694,7 +694,10 @@
 
       function finGeom() {
         const R = Math.min(W * 0.27, H * 0.34);
-        return { R, cx: W * 0.5, cy: H * 0.53 };
+        const cx = W * 0.5, cy = H * 0.53;
+        // «відкрите серце»: кругле віконце в циферблаті на 7:30
+        const wr = R * 0.235, wd = R * 0.33;
+        return { R, cx, cy, wx: cx - wd * Math.SQRT1_2, wy: cy + wd * Math.SQRT1_2, wr };
       }
       function finCanvas() {
         const c = document.createElement('canvas');
@@ -717,7 +720,7 @@
       }
 
       function buildFinStatic() {
-        const { R, cx, cy } = finGeom();
+        const { R, cx, cy, wx, wy, wr } = finGeom();
         // ---- нижній шар: ремінець, вушка, головка, корпус, циферблат, індекси
         const [base, g] = finCanvas();
 
@@ -850,6 +853,24 @@
         }
         g.restore();
 
+        // віконце: вирізаємо отвір, по краю — внутрішня тінь і полірований обідок
+        g.save();
+        g.globalCompositeOperation = 'destination-out';
+        g.fillStyle = '#000';
+        g.beginPath(); g.arc(wx, wy, wr, 0, TAU); g.fill();
+        g.restore();
+        {
+          const ish = g.createRadialGradient(wx, wy, wr * 0.72, wx, wy, wr);
+          ish.addColorStop(0, 'rgba(0,0,0,0)'); ish.addColorStop(1, 'rgba(0,0,0,0.55)');
+          g.fillStyle = ish; g.beginPath(); g.arc(wx, wy, wr, 0, TAU); g.fill();
+          g.save();
+          g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = R * 0.012; g.shadowOffsetY = R * 0.006;
+          g.beginPath(); g.arc(wx, wy, wr + R * 0.009, 0, TAU); g.lineWidth = R * 0.018;
+          g.strokeStyle = metal(g, wx, wy, wr, 0.3); g.stroke();
+          g.restore();
+          g.beginPath(); g.arc(wx, wy, wr + R * 0.001, 0, TAU); g.lineWidth = 1; g.strokeStyle = 'rgba(30,34,42,0.6)'; g.stroke();
+        }
+
         // ---- верхній шар: скло (купол) — відблиски
         const [glass, q] = finCanvas();
         q.save();
@@ -867,7 +888,33 @@
         q.fillStyle = eg; q.fillRect(cx - R, cy - R, 2 * R, 2 * R);
         q.restore();
 
-        return { base, glass, W, H, dpr, R, cx, cy };
+        return { base, glass, W, H, dpr, R, cx, cy, wx, wy, wr };
+      }
+
+      // Механізм у віконці — справжня симуляція (той самий спуск, що на попередніх слайдах),
+      // у реальному часі: балансир 4 Гц, вилка, анкерне колесо.
+      function drawHeartWindow(fc) {
+        const { R, wx, wy, wr } = fc;
+        ctx.save();
+        ctx.beginPath(); ctx.arc(wx, wy, wr, 0, TAU); ctx.clip();
+        // платина під механізмом
+        const pg = ctx.createRadialGradient(wx - wr * 0.3, wy - wr * 0.3, 0, wx, wy, wr * 1.1);
+        pg.addColorStop(0, '#3a4250'); pg.addColorStop(1, '#151a22');
+        ctx.fillStyle = pg; ctx.fillRect(wx - wr, wy - wr, 2 * wr, 2 * wr);
+        // світ → віконце: балансир унизу, вилка й анкерне колесо — до центру годинника
+        const P = { x: BAL.x + (FORK.x - BAL.x) * 0.3, y: BAL.y + (FORK.y - BAL.y) * 0.3 };
+        const k = wr / 90;
+        const dirW = Math.atan2(FORK.y - BAL.y, FORK.x - BAL.x);
+        const rot = -Math.PI / 4 - dirW;
+        ctx.translate(wx, wy); ctx.scale(k, k); ctx.rotate(rot); ctx.translate(-P.x, -P.y);
+        const ang = getGearAngles();
+        drawEscapeWheel(ctx, ang.escape, false);
+        drawBalanceWheel(ctx, state.balanceAngle, false);
+        drawHairspring(ctx, state.balanceAngle);
+        drawPalletFork(ctx, state.forkAngle, false);
+        drawRollers(ctx, state.balanceAngle, false);
+        drawJewel(ctx, BAL.x, BAL.y, 4.2);
+        ctx.restore();
       }
 
       // стрілка «дофін»: дві грані (світла й темна) вздовж осі
@@ -895,7 +942,7 @@
         const a = state.fx.finale;
         if (a < 0.01) return;
         if (!finCache || finCache.W !== W || finCache.H !== H || finCache.dpr !== dpr) finCache = buildFinStatic();
-        const { R, cx, cy } = finCache;
+        const { R, cx, cy, wx, wy, wr } = finCache;
         ctx.save();
         ctx.globalAlpha = Math.min(1, a * 1.05);
         ctx.drawImage(cachedBg('hands', (g2) => {
@@ -903,6 +950,7 @@
           bg.addColorStop(0, '#141b29'); bg.addColorStop(1, '#05070c');
           g2.fillStyle = bg; g2.fillRect(0, 0, W, H);
         }), 0, 0, W, H);
+        drawHeartWindow(finCache);
         ctx.drawImage(finCache.base, 0, 0, W, H);
 
         // повільний відблиск на «сонячному» циферблаті (оберт за ~40 с)
@@ -911,7 +959,7 @@
           sh.addColorStop(0, 'rgba(255,255,255,0.16)'); sh.addColorStop(0.08, 'rgba(255,255,255,0)');
           sh.addColorStop(0.42, 'rgba(255,255,255,0)'); sh.addColorStop(0.5, 'rgba(255,255,255,0.12)'); sh.addColorStop(0.58, 'rgba(255,255,255,0)');
           sh.addColorStop(0.92, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(255,255,255,0.16)');
-          ctx.beginPath(); ctx.arc(cx, cy, R * 0.81, 0, TAU); ctx.fillStyle = sh; ctx.fill();
+          ctx.beginPath(); ctx.arc(cx, cy, R * 0.81, 0, TAU); ctx.moveTo(wx + wr, wy); ctx.arc(wx, wy, wr, 0, TAU); ctx.fillStyle = sh; ctx.fill('evenodd');
         }
 
         // поточний час (секундна — 8 кроків на секунду, як у механіки на 4 Гц)
