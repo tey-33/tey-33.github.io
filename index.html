@@ -694,9 +694,10 @@
       // Площина кожного зрізу проєктується афінно, тож грані малюються звичайним
       // Canvas 2D у локальних координатах деталі: справжні градієнти, текстури, текст.
       const FIN = {
-        // Спокійний фінал: зібраний механізм тихо працює, потім годинник один раз
-        // плавно перевертається циферблатом догори і показує поточний час.
-        T_FLIP0: 2.2, T_FLIP1: 5.4,        // переворот
+        // Фінал: спершу деталі механізму спокійно розкладені (тримається, скільки треба);
+        // по «→» вони швидко збираються і годинник перевертається на циферблат із поточним часом.
+        T_IN: 1.3,                         // розкладання на вході
+        T_COL: 0.7, T_FLIP0: 0.35, T_FLIP: 1.15,   // після натискання: збирання і переворот
         // рознесення груп «віялом»: барабан — вправо, колеса — вгору, спуск і балансир — вліво
         OFFS: [[0, 0, 0], [190, -30, 120], [-10, -150, 260], [-250, 70, 150]],
         MECH_SLOW: 0.25                    // механізм у розібраному вигляді — сповільнено вчетверо
@@ -789,8 +790,9 @@
         crown.push([306, 30], [306, 9], [296, 9]);
         add({ name: 'crown', band: true, cx: X, cy: Y, prof: crown, z0: -22, z1: 8, ...MAT.polish, cap: capMetal });
         add({ name: 'plate', moveSide: true, band: true, cx: X, cy: Y, prof: circleProfile(281, 120), z0: 0, z1: 10, ...MAT.dark, cap: capPlate });
-        const jewelAt = [[C.x, C.y], [T.x, T.y], [Q.x, Q.y], [ESC_E.x, ESC_E.y], [FORK.x, FORK.y], [BAL.x, BAL.y]];
-        for (const [x, y] of jewelAt) add({ name: 'jewel', moveSide: true, band: true, cx: x, cy: y, prof: circleProfile(6.5, 20), holes: [circleProfile(1.8, 10)], z0: 10, z1: 12.5, ...MAT.ruby, jewel: true, fitOut: true });
+        // рубіни-опори — на осях, тож під час розбірки піднімаються разом зі своїми колесами
+        const jewelAt = [[C.x, C.y, 2], [T.x, T.y, 2], [Q.x, Q.y, 2], [ESC_E.x, ESC_E.y, 3], [FORK.x, FORK.y, 3], [BAL.x, BAL.y, 3]];
+        for (const [x, y, k] of jewelAt) add({ name: 'jewel', moveSide: true, band: true, k, cx: x, cy: y, prof: circleProfile(6.5, 20), holes: [circleProfile(1.8, 10)], z0: 7.5, z1: 10.4, ...MAT.ruby, jewel: true, fitOut: true });
 
         // циферблат і стрілки — під платиною (видно після перевороту)
         add({ name: 'rehaut', dialSide: true, cx: X, cy: Y, prof: circleProfile(282, 120), holes: [circleProfile(268, 120)], z0: -20, z1: -11, ...MAT.steel, cap: capMetal, decor: decorRehaut, decorSide: -1 });
@@ -968,8 +970,13 @@
         }), 0, 0, W, H);
 
         // --- таймлайн
-        const e = 0;
-        const fl = ease((t - FIN.T_FLIP0) / (FIN.T_FLIP1 - FIN.T_FLIP0));
+        const eIn = ease((t - 0.15) / FIN.T_IN);
+        let e = eIn, fl = 0;
+        if (state.finPress !== null) {
+          const d = t - state.finPress;
+          e = eIn * (1 - ease(d / FIN.T_COL));
+          fl = ease((d - FIN.T_FLIP0) / FIN.T_FLIP);
+        }
         const phi = Math.PI * fl;
         const steps = updateFinMech(state.finMechT);
         if (steps !== finLastStep) { if (fl < 0.3 && !state.isPaused) playTickSound(steps % 2 === 0, 0.55); finLastStep = steps; }
@@ -1210,7 +1217,7 @@
         camera: { x: 0, y: 0, zoom: 1, tx: 0, ty: 0, tz: 1 },
         fx: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0, wind: 0, jewels: 0, hands: 0, finale: 0 },
         fxT: { flow: 0, lift: 0, graph: 0, dial: 0, labels: 0, focus: 0, wind: 0, jewels: 0, hands: 0, finale: 0 },
-        finT: 0, finMechT: 0
+        finT: 0, finMechT: 0, finPress: null
       };
 
       function initEscapement() {
@@ -1408,7 +1415,7 @@
       }
       function next() {
         if (state.scene === SC.wind && windStep < WIND_SUBS.length - 1) setWindStep(windStep + 1);
-        else if (state.scene === SC.rhythm) state.finT = Math.max(state.finT, FIN.T_FLIP1 + 0.2);   // → на фіналі: одразу до циферблата
+        else if (state.scene === SC.rhythm) { if (state.finPress === null) state.finPress = state.finT; }   // → на фіналі: зібрати й перевернути на циферблат
         else goScene(state.scene + 1);
       }
       function prev() {
@@ -1429,7 +1436,7 @@
         windStepsEl.classList.toggle('hidden', i !== SC.wind);
         if (i === SC.wind) setWindStep(0);
         if (i === SC.hands) state.handsT = 0;
-        if (i === SC.rhythm) { state.finT = 0; state.finMechT = 0; }
+        if (i === SC.rhythm) { state.finT = 0; state.finMechT = 0; state.finPress = null; }
         document.querySelectorAll('#controls .dot').forEach((d) => d.classList.toggle('active', +d.dataset.s === i));
         capEl.classList.add('hidden');
         clearTimeout(captionTimer);
