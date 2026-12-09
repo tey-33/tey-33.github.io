@@ -90,6 +90,10 @@
       transition: opacity 1s ease; pointer-events: none;
     }
     #hint.hidden { opacity: 0; }
+    #aiNote {
+      position: fixed; left: 22px; bottom: 26px; font-size: 12px; letter-spacing: .02em;
+      color: var(--muted); opacity: .7; pointer-events: none;
+    }
     kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid #39445a; color: #c9d2e0; }
   </style>
 </head>
@@ -130,6 +134,7 @@
     <button id="fsBtn" title="Повний екран (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   </div>
 
+  <div id="aiNote">Візуалізація зроблена з ШІ</div>
   <div id="hint"><kbd>←</kbd> <kbd>→</kbd> сцени · <kbd>Пробіл</kbd> пауза · <kbd>F</kbd> повний екран</div>
 
   <script>
