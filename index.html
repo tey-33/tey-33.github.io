@@ -2519,6 +2519,7 @@
     .dt a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
     #deckBar { position: fixed; left: 0; bottom: 0; height: 3px; background: rgba(242,194,107,.55); z-index: 1001; transition: width .45s ease; }
     #deckBar.off { display: none; }
+    #capStep { display: none !important; }   /* у повній презентації нумерація сцен «1 / 6» лише збиває */
     #deckFs { position: fixed; right: 18px; bottom: 16px; z-index: 1002; width: 44px; height: 44px; border-radius: 12px;
       border: 1px solid rgba(255,255,255,.18); background: rgba(12,15,22,.55); color: #fff; cursor: pointer;
       display: grid; place-items: center; backdrop-filter: blur(6px); transition: opacity .35s ease; opacity: 0; }
