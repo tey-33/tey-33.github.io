@@ -96,6 +96,9 @@
     }
     kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid #39445a; color: #c9d2e0; }
   </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Noto+Serif:wght@400;700&display=swap&subset=cyrillic" rel="stylesheet">
 </head>
 <body>
   <canvas id="c"></canvas>
@@ -1235,12 +1238,15 @@
         capSub.textContent = WIND_SUBS[k];
         document.querySelectorAll('.ws').forEach((el) => el.classList.toggle('on', +el.dataset.k === k));
       }
+      const inDeck = () => window.DECK && window.DECK.full;
       function next() {
         if (state.scene === SC.wind && windStep < WIND_SUBS.length - 1) setWindStep(windStep + 1);
+        else if (state.scene === SCENES.length - 1 && inDeck()) window.DECK.afterSim();   // повна презентація: далі — слайди
         else goScene(state.scene + 1);
       }
       function prev() {
         if (state.scene === SC.wind && windStep > 0) setWindStep(windStep - 1);
+        else if (state.scene === 0 && inDeck()) window.DECK.beforeSim();
         else goScene(state.scene - 1);
       }
 
@@ -2183,6 +2189,7 @@
       const SUBSTEP_P = 0.0004;
       let last = performance.now(), clock = 0;
       function frame(now) {
+        if (window.DECK && window.DECK.active) { last = 0; requestAnimationFrame(frame); return; }   // слайд закриває симуляцію — не рахуємо й не малюємо
         const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)) || 1 / 60;
         if (last) adaptResolution(now - last);
         last = now; clock += dt;
@@ -2298,6 +2305,7 @@
       document.getElementById('fsBtn').onclick = toggleFullscreen;
 
       window.addEventListener('keydown', (e) => {
+        if (window.DECK && window.DECK.active) return;     // зараз показується слайд, а не симуляція
         const k = e.key;
         if (k === 'ArrowRight' || k === 'PageDown' || k === 'ArrowDown') { e.preventDefault(); next(); }
         else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'ArrowUp') { e.preventDefault(); prev(); }
@@ -2310,6 +2318,15 @@
 
       window.addEventListener('resize', resize);
       window.__p = { state, goScene, physicsSubstep, STEP, next, prev };
+      // вхід у симуляцію з повної презентації: вперед — з першої сцени, назад — з останньої
+      window.__sim = {
+        enter(fromBack) {
+          const i = fromBack ? SCENES.length - 1 : 0;
+          if (state.scene !== i) goScene(i); else { const v = SCENES[i].view; state.camera.tx = v.x; state.camera.ty = v.y; state.camera.tz = v.zoom; }
+          if (!fromBack && state.scene === 0) { const v = SCENES[0].view; state.camera.x = v.x; state.camera.y = v.y; state.camera.zoom = v.zoom; }
+          wake();
+        }
+      };
 
       resize();
       initEscapement();
@@ -2322,5 +2339,296 @@
       requestAnimationFrame(frame);
     })();
   </script>
+  <script>
+// =====================================================================
+// ПОВНА ПРЕЗЕНТАЦІЯ (режим #full): слайди команди + симуляція на місці слайда «Як працює годинник»
+// =====================================================================
+// Слайди відтворені з PDF: ті самі тексти й ілюстрації; координати — у пунктах сторінки 1440×810.
+// Кожен рядок тексту підганяється за шириною під оригінал, тож розміри збігаються з Canva.
+(function () {
+  const FULL = /(^|[#?&])full\b/.test(location.hash + location.search);
+  window.DECK = { full: FULL, active: false };
+  if (!FULL) return;
+
+  const A = 'deck/';
+  const RED = '#b4212f', RED2 = '#cf303f', LIGHT = '#f6f5f3', INK = '#121212', REDTXT = '#b52133', WHITE = '#f6f5f3';
+  // елементи: img(файл, [x,y,w,h], clip[x0,y0,x1,y1]?) · t(текст, x, y, ширина, висота рядка, {opts}) · rect
+  const img = (src, p, clip, o = {}) => ({ k: 'img', src, p, clip, ...o });
+  const t = (html, x, y, w, h, o = {}) => ({ k: 't', html, x, y, w, h, ...o });
+  const rect = (x0, y0, x1, y1, c) => ({ k: 'rect', r: [x0, y0, x1, y1], c });
+  const serif = { font: 'serif' }, bold = { weight: 700 };
+
+  const SLIDES = [
+    // 1 — титул
+    { bg: '#f6f5f3', els: [
+      img('s1_bg.webp', [-14, -364, 1484, 1492], null, { opacity: 0.42 }),
+      img('watch.webp', [733, -166, 921, 949]),
+      t('ГОДИННИК', 300, 351, 435, 87, serif),
+      t('Пужакова Марія, Кравченко Діана,', 300, 459, 446, 34),
+      t('Малієнко Денис, Олійник Іван', 300, 498, 388, 34),
+      rect(300, 559.5, 460.5, 606.5, '#b52133'), rect(460.5, 559.5, 560, 606.5, INK),
+      t('Read More', 331, 566, 99, 24, { color: WHITE, weight: 700 }),
+      { k: 'arrow', x0: 482, x1: 540, y: 583 }
+    ] },
+    // 2 — сонячний годинник (симетричні поля, підпис по центру)
+    { bg: LIGHT, els: [
+      t('Найдавніший способ визначати час', 63, 24, 900, 66),
+      img('s2_obelisk.webp', [63, 96, 385, 482]),
+      img('s2_sundial.webp', [800, 121.5, 577, 431]),
+      t('гномон', 0, 566, 118, 42, { cx: 1088.5 }),
+      t('Недоліки: залежність від погоди та пори роки', 0, 706, 747, 42, { cx: 720 })
+    ] },
+    // 3 — клепсидри (симетричні поля, текст по центру під ілюстрацією)
+    { bg: LIGHT, els: [
+      t('Водяні годинники або клепсидри', 0, 48, 849, 66, { cx: 720 }),
+      img('s3_cone.webp', [115, 117, 405, 560]),
+      img('s3_drawing.webp', [967, 127, 358, 541]),
+      t('Недоліки: непостійна швидкість води та', 0, 708, 654, 42, { cx: 389 }),
+      t('залежність від температури.', 0, 756, 463, 42, { cx: 389 })
+    ] },
+    // 4 — винахід механічного годинника (єдиний лівий відступ)
+    { bg: LIGHT, els: [
+      t('ВИНАХІД МЕХАНІЧНОГО ГОДИННИКА', 48, 33, 1113, 64, { ...serif, ...bold }),
+      t('XIII СТОЛІТТЯ, ЄВРОПА', 48, 88, 674, 64, { ...serif, ...bold }),
+      t('Гирьовий годинник зі спуском verge-and-foliot', 48, 272, 752, 42, { color: REDTXT, weight: 700 }),
+      t('1283, Дунстейбл', 48, 369, 274, 42),
+      t('Похибка ≈15 хвилин на добу', 48, 467, 466, 42),
+      img('s4_church.webp', [592, 371, 818, 530], [592, 486, 1391, 769]),
+      t('https://britishlistedbuildings.co.uk/101114581-priory-church-of-st-peter-dunstable', 592, 772, 678, 22)
+    ] },
+    // 5 — verge-and-foliot
+    { bg: RED, els: [
+      rect(659, 0, 781, 810, RED2), rect(1404, 0, 1440, 810, RED2),
+      img('s5_feather.webp', [-32, 410, 475, 427], null, { opacity: 0.55 }),
+      img('s5_diagram.webp', [795, -8, 621, 823], [795, 0, 1416, 810]),
+      t('VERGE-AND-FOLIOT', 40, 48, 565, 64, { ...serif, ...bold }),
+      t('<b>Weight (гиря)</b> → тягне вниз, дає енергію', 40, 185, 522, 34, { color: WHITE }),
+      t('<b>Crown Wheel (коронне колесо)</b> → гиря його', 40, 264, 575, 34, { color: WHITE }),
+      t('обертає', 40, 303, 106, 34, { color: WHITE }),
+      t('<b>Pallet (лопатка)</b> → по черзі зупиняє зубці', 40, 382, 534, 34, { color: WHITE }),
+      t('<b>Verge (стрижень)</b> → крутиться туди й назад', 40, 461, 573, 34, { color: WHITE }),
+      t('<b>Foliot (коромисло)</b> → гойдається, задає темп', 40, 540, 588, 34, { color: WHITE }),
+      t('Похибка ≈ 15 хвилин на добу', 40, 619, 386, 34),
+      t('https://www.researchgate.net/figure/Block-diagram-of-verge-escapement-with-foliot_fig5_252061612', 13, 774, 768, 20)
+    ] },
+    // 6 — Мілан
+    { bg: LIGHT, els: [
+      t('1335 МІЛАН', 121, 81, 330, 64, serif),
+      t('дзвіниця церкви Сан-Готтардо', 121, 242, 571, 48, { color: REDTXT, weight: 700 }),
+      t('відбивала до <b>24</b> ударів', 121, 408, 422, 48),
+      t('вежу прозвали <b>«Вежа годин»</b>', 121, 519, 541, 48),
+      img('s6_tower.webp', [971, 73, 433, 578]),
+      t('https://en.wikipedia.org/wiki/San_Gottardo,_Milan', 971, 677, 332, 18)
+    ] },
+    // 7 — Гюйгенс
+    { bg: LIGHT, els: [
+      t('1656, ХРИСТІАН ГЮЙГЕНС', 81, 81, 723, 64, serif),
+      img('s7_portrait.webp', [-19, 152, 476, 491], [44, 160, 394, 643]),
+      t('https://uk.wikipedia.org/wiki/Християн_Гюйгенс', 44, 650, 323, 18),
+      t('Маятник має власний період', 438, 217, 473, 42, bold),
+      t('15 хвилин → 15 секунд на добу', 438, 314, 517, 42, bold),
+      t('Період малих коливань маятника:', 438, 460, 558, 42, bold),
+      img('s7_formula.webp', [438, 518, 517, 109]),
+      img('s7_drawing.webp', [1027, 114, 378, 662]),
+      t('link', 1027, 783, 23, 18, { href: 'https://ru.wikipedia.org/wiki/%D0%9C%D0%B0%D1%8F%D1%82%D0%BD%D0%B8%D0%BA%D0%BE%D0%B2%D1%8B%D0%B5_%D1%87%D0%B0%D1%81%D1%8B_(%D0%93%D1%8E%D0%B9%D0%B3%D0%B5%D0%BD%D1%81)' })
+    ] },
+    // 8 — XV століття
+    { bg: RED, els: [
+      rect(526, 0, 648, 810, RED2),
+      img('s8_ball.webp', [671, -83, 788, 555], [671, 0, 1440, 405]),
+      img('s8_open.webp', [671, 343, 788, 514], [671, 405, 1440, 810]),
+      t('XV СТОЛІТТЯ', 81, 81, 354, 64, { ...serif, color: WHITE }),
+      t('ДО 1918', 81, 136, 216, 64, { ...serif, color: WHITE }),
+      t('Пружина замість гирі', 81, 309, 345, 42, { color: WHITE }),
+      t('1505, найдавніший збережений', 81, 406, 521, 42, { color: WHITE, weight: 700 }),
+      t('носимий годинник', 81, 455, 307, 42, { color: WHITE, weight: 700 }),
+      t('1530, годинник Меланхтона', 81, 552, 465, 42, { color: WHITE, weight: 700 }),
+      t('https://ru.wikipedia.org/wiki/Watch1505', 671, 377, 406, 27, { color: WHITE }),
+      t('https://art.thewalters.org/object/58.17/', 671, 782, 395, 27)
+    ] },
+    // 9 — Перша світова: годинник на руці
+    { bg: RED, els: [
+      rect(1404, 81, 1440, 606, RED2),
+      img('s9_wrist.webp', [22, 152, 600, 491]),
+      img('s9_pilot.webp', [676, 79, 728, 520]),
+      t('link', 92, 661, 29, 22, { weight: 700, href: 'https://www.businessinsider.com/watches-after-wwi-the-male-accessory-2016-5' }),
+      t('link', 686, 605, 29, 22, { weight: 700, href: 'https://www.nytimes.com/2013/10/23/fashion/wrist-watches-from-battlefield-to-fashion-accessory.html' })
+    ] },
+    'SIM',   // 10 — «Як працює годинник» → інтерактивна симуляція
+    // 11 — кожне місто мало свій час
+    { bg: RED, els: [
+      img('s11_a.webp', [50, 336, 655, 415], [50, 346, 705, 750]),
+      img('s11_b.webp', [653, -45, 707, 513], [652.5, 28.5, 1360, 410.5]),
+      img('s11_c.webp', [749, 428, 823, 346], [777, 435.5, 1405, 773.5]),
+      rect(32, 29, 572, 371, LIGHT),
+      t('КОЖНЕ МІСТО', 0, 86, 499, 79, { ...serif, cx: 302 }),
+      t('МАЛО СВІЙ', 0, 154, 395, 79, { ...serif, cx: 302 }),
+      t('ЧАС', 0, 222, 140, 79, { ...serif, cx: 302 }),
+      t('12:18', 1225, 28, 121, 57),
+      t('12:25', 1276, 435, 129, 60),
+      t('12:10', 572, 699, 121, 57)
+    ] },
+    // 12 — Вашингтон 1884 (підзаголовок вирівняно по правому краю фото)
+    { bg: LIGHT, els: [
+      t('1884', 116, 48, 123, 64, serif),
+      t('ВАШИНГТОН', 296, 48, 369, 64, serif),
+      t('Міжнародна меридіанна конференція', 601, 114, 803, 54, { color: REDTXT, weight: 700 }),
+      img('s12_conf.webp', [522, 92, 901, 764], [569, 186, 1404, 778]),
+      t('25 країн', 360, 316, 173, 54, { color: REDTXT, weight: 700 }),
+      t('22 “ЗА”', 41, 489, 134, 48),
+      t('1 “ПРОТИ”', 41, 544, 201, 48),
+      t('2 “УТРИМАЛИСЯ”', 41, 600, 344, 48)
+    ] },
+    // 13 — часові пояси (заголовок по центру, ліва колонка — по одній осі)
+    { bg: RED, els: [
+      t('ЧАСОВІ ПОЯСИ UTC', 0, 48, 541, 64, { ...serif, cx: 720 }),
+      img('s13_map.webp', [587, 121, 833, 478]),
+      t('360° ÷ 24 = 15°', 0, 144, 272, 46, { cx: 306 }),
+      t('15° на годину → +/-12 UTC', 0, 252, 487, 46, { cx: 306 }),
+      t('Сучасна система працює з', 0, 404, 487, 48, { cx: 306 }),
+      t('1972 року на основі атомних', 0, 460, 534, 48, { cx: 306 }),
+      t('годинників. (GPS, інтернет,', 0, 515, 494, 48, { cx: 306 }),
+      t('авіація та банки)', 0, 571, 303, 48, { cx: 306 })
+    ] },
+    // 14 — дякую за увагу (абзац вирівняно з заголовком)
+    { bg: RED, els: [
+      img('watch.webp', [733, -166, 921, 949]),
+      t('ДЯКУЮ ЗА', 81, 183, 616, 136, serif),
+      t('УВАГУ!', 81, 300, 417, 136, serif),
+      t('Якби не обмеження в 10 хвилин, ми розповіли б', 88, 467, 475, 25, bold),
+      t('значно більше про час і види годинників. Але саме', 88, 496, 499, 25, bold),
+      t('годинник навчив нас укладатися в обмеження', 88, 525, 456, 25, bold)
+    ] }
+  ];
+  const SIM_AT = SLIDES.indexOf('SIM');
+
+  // ---------- стилі ----------
+  const css = document.createElement('style');
+  css.textContent = `
+    #deck { position: fixed; inset: 0; z-index: 1000; background: #000; overflow: hidden; cursor: default; }
+    #deck.off { display: none; }
+    .dslide { position: absolute; inset: 0; opacity: 0; transition: opacity .45s ease; pointer-events: none; overflow: hidden; }
+    .dslide.on { opacity: 1; pointer-events: auto; }
+    .dstage { position: absolute; left: 50%; top: 50%; width: 1440px; height: 810px; transform-origin: 0 0; }
+    .dstage > * { position: absolute; }
+    .dclip { overflow: hidden; }
+    .dclip img, .dstage > img { position: absolute; display: block; user-select: none; -webkit-user-drag: none; }
+    .dt { white-space: nowrap; font-family: 'Lato', 'Segoe UI', system-ui, sans-serif; color: ${INK}; }
+    .dt.serif { font-family: 'Noto Serif', 'Droid Serif', Georgia, 'Times New Roman', serif; }
+    .dt b { font-weight: 700; }
+    .dt a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+    #deckBar { position: fixed; left: 0; bottom: 0; height: 3px; background: rgba(242,194,107,.55); z-index: 1001; transition: width .45s ease; }
+    #deckBar.off { display: none; }
+  `;
+  document.head.appendChild(css);
+
+  // ---------- побудова ----------
+  const deck = document.createElement('div'); deck.id = 'deck';
+  const bar = document.createElement('div'); bar.id = 'deckBar';
+  const stages = [];
+  const slideEls = SLIDES.map((s) => {
+    const el = document.createElement('div'); el.className = 'dslide';
+    if (s === 'SIM') { deck.appendChild(el); return el; }
+    el.style.background = s.bg;
+    const st = document.createElement('div'); st.className = 'dstage'; el.appendChild(st); stages.push(st);
+    for (const e of s.els) {
+      if (e.k === 'rect') {
+        const d = document.createElement('div');
+        Object.assign(d.style, { left: e.r[0] + 'px', top: e.r[1] + 'px', width: (e.r[2] - e.r[0]) + 'px', height: (e.r[3] - e.r[1]) + 'px', background: e.c });
+        st.appendChild(d);
+      } else if (e.k === 'img') {
+        const im = document.createElement('img'); im.src = A + e.src; im.alt = ''; im.decoding = 'async';
+        const [x, y, w, h] = e.p;
+        if (e.clip) {
+          const [cx0, cy0, cx1, cy1] = e.clip;
+          const box = document.createElement('div'); box.className = 'dclip';
+          Object.assign(box.style, { left: cx0 + 'px', top: cy0 + 'px', width: (cx1 - cx0) + 'px', height: (cy1 - cy0) + 'px' });
+          Object.assign(im.style, { left: (x - cx0) + 'px', top: (y - cy0) + 'px', width: w + 'px', height: h + 'px' });
+          box.appendChild(im); st.appendChild(box);
+        } else {
+          Object.assign(im.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+          st.appendChild(im);
+        }
+        if (e.opacity !== undefined) im.style.opacity = e.opacity;
+      } else if (e.k === 't') {
+        const d = document.createElement('div'); d.className = 'dt' + (e.font === 'serif' ? ' serif' : '');
+        d.innerHTML = e.href ? `<a href="${e.href}" target="_blank" rel="noopener">${e.html}</a>` : e.html;
+        Object.assign(d.style, { top: e.y + 'px', height: e.h + 'px', lineHeight: e.h + 'px', color: e.color || INK, fontWeight: e.weight || 400 });
+        d.dataset.w = e.w; d.dataset.x = e.x; if (e.cx !== undefined) d.dataset.cx = e.cx; d.dataset.h = e.h;
+        st.appendChild(d);
+      } else if (e.k === 'arrow') {
+        const ns = 'http://www.w3.org/2000/svg';
+        const sv = document.createElementNS(ns, 'svg');
+        sv.setAttribute('width', e.x1 - e.x0 + 2); sv.setAttribute('height', 12);
+        Object.assign(sv.style, { left: e.x0 + 'px', top: (e.y - 6) + 'px', position: 'absolute' });
+        sv.innerHTML = `<path d="M0 6 H${e.x1 - e.x0} M${e.x1 - e.x0 - 7} 1 L${e.x1 - e.x0} 6 L${e.x1 - e.x0 - 7} 11" stroke="${WHITE}" stroke-width="1.2" fill="none"/>`;
+        st.appendChild(sv);
+      }
+    }
+    deck.appendChild(el);
+    return el;
+  });
+  document.body.appendChild(deck); document.body.appendChild(bar);
+
+  // підгонка рядків під ширину оригіналу (після завантаження шрифтів)
+  function fitText() {
+    for (const d of deck.querySelectorAll('.dt')) {
+      const w = +d.dataset.w, h = +d.dataset.h;
+      d.style.fontSize = '100px'; d.style.width = 'auto';
+      const w0 = d.offsetWidth || 1;
+      let fs = (100 * w) / w0;
+      fs = Math.min(fs, h * 0.9);                       // не більше, ніж дозволяє висота рядка
+      d.style.fontSize = fs.toFixed(2) + 'px';
+      const wr = d.offsetWidth;
+      const x = d.dataset.cx !== undefined ? +d.dataset.cx - wr / 2 : +d.dataset.x;
+      d.style.left = x.toFixed(1) + 'px';
+    }
+  }
+  function layout() {
+    const s = Math.max(window.innerWidth / 1440, window.innerHeight / 810) > 0 ? Math.min(window.innerWidth / 1440, window.innerHeight / 810) : 1;
+    for (const st of stages) st.style.transform = `scale(${s}) translate(-720px, -405px)`;
+  }
+  layout(); fitText();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitText);
+  setTimeout(fitText, 1500);
+  window.addEventListener('resize', layout);
+
+  // ---------- навігація ----------
+  let cur = 0;
+  function show(i, fromBack) {
+    cur = Math.max(0, Math.min(SLIDES.length - 1, i));
+    slideEls.forEach((el, j) => el.classList.toggle('on', j === cur));
+    bar.style.width = ((cur + 1) / SLIDES.length * 100) + '%';
+    const sim = SLIDES[cur] === 'SIM';
+    DECK.active = !sim;
+    if (sim) {
+      deck.classList.add('off'); bar.classList.add('off');
+      if (window.__sim) window.__sim.enter(fromBack);
+    } else {
+      deck.classList.remove('off'); bar.classList.remove('off');
+    }
+  }
+  DECK.next = () => show(cur + 1);
+  DECK.prev = () => show(cur - 1, true);
+  DECK.afterSim = () => show(SIM_AT + 1);
+  DECK.beforeSim = () => show(SIM_AT - 1);
+
+  window.addEventListener('keydown', (e) => {
+    if (!DECK.active) return;
+    const k = e.key;
+    // stopImmediatePropagation: інакше та сама клавіша дійде до симуляції, щойно вона стане активною
+    if (k === 'ArrowRight' || k === 'PageDown' || k === 'ArrowDown' || k === ' ') { e.preventDefault(); e.stopImmediatePropagation(); DECK.next(); }
+    else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); DECK.prev(); }
+    else if (k === 'Home') show(0);
+    else if (k === 'End') show(SLIDES.length - 1);
+    else if (k === 'f' || k === 'F' || k === 'а' || k === 'А') {
+      if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
+    }
+  }, true);
+  deck.addEventListener('click', (e) => { if (e.target.closest('a')) return; DECK.next(); });
+
+  show(0);
+})();
+</script>
 </body>
 </html>
